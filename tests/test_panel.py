@@ -1,0 +1,426 @@
+"""Lecturas del panel: registro, consultas y alertas.
+
+Aquí se prueba lo que el frontend va a consumir, y sobre todo el aislamiento
+entre negocios: un inquilino no puede ver ni por accidente lo del otro.
+"""
+
+import datetime
+import json
+from decimal import Decimal
+
+from app.negocios.comprobantes import ComprobanteEmitido
+from app.negocios.consultas import (
+    Severidad,
+    alertas_de,
+    alertas_de_todos,
+    listar_comprobantes,
+    resumen_del_dia,
+)
+from app.tributacion.sunat.cdr import EstadoComprobante
+
+HOY = datetime.date(2026, 8, 24)
+BASE = "/api/v1/panel"
+
+
+def guardar(
+    sesion,
+    negocio,
+    numero: int,
+    *,
+    tipo: str = "03",
+    serie: str = "B001",
+    estado: str = EstadoComprobante.ACEPTADO.value,
+    importe: str = "118.00",
+    fecha: datetime.date = HOY,
+    resumen: str | None = None,
+    codigo: str | None = "0",
+    descripcion: str | None = "ha sido aceptada",
+    observaciones: list | None = None,
+) -> ComprobanteEmitido:
+    fila = ComprobanteEmitido(
+        negocio_id=negocio.id,
+        tipo=tipo,
+        serie=serie,
+        numero=numero,
+        fecha_emision=fecha,
+        cliente_tipo_documento="1",
+        cliente_numero_documento="12345678",
+        cliente_nombre="JUAN PEREZ QUISPE",
+        total_gravado=Decimal("100.00"),
+        total_igv=Decimal("18.00"),
+        importe_total=Decimal(importe),
+        estado=estado,
+        codigo_sunat=codigo,
+        descripcion_sunat=descripcion,
+        observaciones_json=json.dumps(observaciones or []),
+        resumen_diario=resumen,
+    )
+    sesion.add(fila)
+    sesion.commit()
+    return fila
+
+
+# --- registro --------------------------------------------------------------
+
+
+def test_lo_emitido_queda_registrado(sesion, negocio):
+    guardar(sesion, negocio, 1)
+    filas = listar_comprobantes(sesion, negocio)
+    assert len(filas) == 1
+    assert filas[0].numeracion == "B001-00000001"
+
+
+def test_no_se_puede_repetir_un_numero(sesion, negocio):
+    """La última red bajo el correlativo: la base tampoco lo permite."""
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    guardar(sesion, negocio, 1)
+    with pytest.raises(IntegrityError):
+        guardar(sesion, negocio, 1)
+
+
+def test_dos_negocios_pueden_tener_el_mismo_numero(sesion, negocio):
+    """El chifa y la bodega pueden tener ambos la B001-1."""
+    from app.negocios.servicio import crear_negocio
+
+    otro = crear_negocio(
+        sesion,
+        ruc="20987654321",
+        razon_social="BODEGA DONA ROSA",
+        direccion="Av. Puno 500",
+        ubigeo="210101",
+        departamento="PUNO",
+        provincia="PUNO",
+        distrito="PUNO",
+    ).negocio
+    guardar(sesion, negocio, 1)
+    guardar(sesion, otro, 1)
+    assert len(listar_comprobantes(sesion, negocio)) == 1
+    assert len(listar_comprobantes(sesion, otro)) == 1
+
+
+# --- aislamiento -----------------------------------------------------------
+
+
+def test_un_negocio_no_ve_los_comprobantes_del_otro(cliente_api, sesion, negocio):
+    from app.negocios.servicio import crear_negocio
+
+    otro = crear_negocio(
+        sesion,
+        ruc="20987654321",
+        razon_social="BODEGA DONA ROSA",
+        direccion="Av. Puno 500",
+        ubigeo="210101",
+        departamento="PUNO",
+        provincia="PUNO",
+        distrito="PUNO",
+    ).negocio
+    guardar(sesion, negocio, 1)
+    guardar(sesion, otro, 99, importe="500.00")
+
+    cuerpo = cliente_api.get(f"{BASE}/comprobantes").json()
+    numeros = [c["comprobante"] for c in cuerpo["comprobantes"]]
+    assert numeros == ["B001-00000001"]
+    assert cuerpo["negocio"]["ruc"] == negocio.ruc
+
+
+def test_pedir_un_comprobante_ajeno_da_404(cliente_api, sesion, negocio):
+    from app.negocios.servicio import crear_negocio
+
+    otro = crear_negocio(
+        sesion,
+        ruc="20987654321",
+        razon_social="BODEGA DONA ROSA",
+        direccion="Av. Puno 500",
+        ubigeo="210101",
+        departamento="PUNO",
+        provincia="PUNO",
+        distrito="PUNO",
+    ).negocio
+    guardar(sesion, otro, 99)
+    assert cliente_api.get(f"{BASE}/comprobantes/B001-99").status_code == 404
+
+
+def test_el_panel_exige_llave(cliente_sin_llave):
+    for ruta in ("/hoy", "/comprobantes", "/alertas"):
+        assert cliente_sin_llave.get(f"{BASE}{ruta}").status_code == 401
+
+
+# --- consultas -------------------------------------------------------------
+
+
+def test_filtrar_por_estado(sesion, negocio):
+    guardar(sesion, negocio, 1)
+    guardar(sesion, negocio, 2, estado=EstadoComprobante.RECHAZADO.value)
+    rechazados = listar_comprobantes(sesion, negocio, estado=EstadoComprobante.RECHAZADO.value)
+    assert [c.numero for c in rechazados] == [2]
+
+
+def test_filtrar_por_tipo(sesion, negocio):
+    guardar(sesion, negocio, 1)
+    guardar(sesion, negocio, 1, tipo="01", serie="F001")
+    facturas = listar_comprobantes(sesion, negocio, tipo="01")
+    assert [c.serie for c in facturas] == ["F001"]
+
+
+def test_filtrar_por_fecha(sesion, negocio):
+    ayer = HOY - datetime.timedelta(days=1)
+    guardar(sesion, negocio, 1, fecha=ayer)
+    guardar(sesion, negocio, 2, fecha=HOY)
+    assert len(listar_comprobantes(sesion, negocio, desde=HOY)) == 1
+
+
+def test_el_detalle_trae_lo_que_dijo_sunat(cliente_api, sesion, negocio):
+    guardar(
+        sesion,
+        negocio,
+        1,
+        observaciones=[{"codigo": "4252", "descripcion": "atributo incorrecto"}],
+        estado=EstadoComprobante.ACEPTADO_CON_OBSERVACIONES.value,
+    )
+    cuerpo = cliente_api.get(f"{BASE}/comprobantes/B001-1").json()
+    assert cuerpo["comprobante"] == "B001-00000001"
+    assert cuerpo["estado"] == "aceptado_con_observaciones"
+    assert cuerpo["aceptado"] is True
+    assert cuerpo["observaciones"][0]["codigo"] == "4252"
+    assert cuerpo["totales"]["importe_total"] == "118.00"
+
+
+# --- cómo va el día --------------------------------------------------------
+
+
+def test_el_dia_cuenta_lo_emitido_y_lo_facturado(sesion, negocio):
+    guardar(sesion, negocio, 1, importe="118.00")
+    guardar(sesion, negocio, 2, importe="82.00")
+    guardar(sesion, negocio, 3, importe="50.00", estado=EstadoComprobante.RECHAZADO.value)
+
+    dia = resumen_del_dia(sesion, negocio, HOY)
+    assert dia["emitidos"] == 3
+    assert dia["facturado"] == "200.00", "lo rechazado no se factura"
+    assert dia["requieren_accion"] == 1
+
+
+def test_un_dia_sin_emisiones_no_falla(sesion, negocio):
+    dia = resumen_del_dia(sesion, negocio, HOY)
+    assert dia["emitidos"] == 0
+    assert dia["facturado"] == "0.00"
+
+
+# --- alertas ---------------------------------------------------------------
+
+
+def test_boletas_sin_informar_alertan(sesion, negocio):
+    """La alerta más grave: pasado el plazo es infracción del cliente."""
+    hace_seis = HOY - datetime.timedelta(days=6)
+    guardar(sesion, negocio, 1, fecha=hace_seis)
+    guardar(sesion, negocio, 2, fecha=hace_seis)
+
+    alertas = alertas_de(sesion, negocio, HOY)
+    resumen = [a for a in alertas if a.tipo == "resumen_sin_enviar"]
+    assert len(resumen) == 1
+    assert resumen[0].severidad is Severidad.CRITICA
+    assert "2 boleta" in resumen[0].titulo
+
+
+def test_boletas_ya_informadas_no_alertan(sesion, negocio):
+    guardar(
+        sesion,
+        negocio,
+        1,
+        fecha=HOY - datetime.timedelta(days=6),
+        resumen="RC-20260818-1",
+    )
+    assert not [a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "resumen_sin_enviar"]
+
+
+def test_el_plazo_vencido_se_dice_sin_rodeos(sesion, negocio):
+    guardar(sesion, negocio, 1, fecha=HOY - datetime.timedelta(days=9))
+    alerta = next(a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "resumen_sin_enviar")
+    assert "venció" in alerta.detalle
+    assert "infracción" in alerta.detalle
+
+
+def test_una_factura_rechazada_avisa_que_el_numero_se_quemo(sesion, negocio):
+    guardar(
+        sesion,
+        negocio,
+        247,
+        tipo="01",
+        serie="F001",
+        estado=EstadoComprobante.RECHAZADO.value,
+        codigo="2022",
+        descripcion="RegistrationName - El dato ingresado no cumple con el estandar",
+    )
+    alerta = next(a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "comprobante_rechazado")
+    assert "NUEVO" in alerta.accion
+    assert "ya no se puede reutilizar" in alerta.accion
+    assert "2022" in alerta.detalle
+
+
+def test_una_boleta_rechazada_se_puede_reenviar_igual(sesion, negocio):
+    guardar(sesion, negocio, 5, estado=EstadoComprobante.RECHAZADO.value)
+    alerta = next(a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "comprobante_rechazado")
+    assert "mismo número" in alerta.accion
+
+
+def test_un_envio_incompleto_es_critico(sesion, negocio):
+    """Se le dio el comprobante al cliente pero SUNAT no lo tiene."""
+    guardar(sesion, negocio, 1, estado=EstadoComprobante.PENDIENTE.value)
+    alerta = next(a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "envio_incompleto")
+    assert alerta.severidad is Severidad.CRITICA
+
+
+def test_un_negocio_que_siempre_factura_y_hoy_no_alerta(sesion, negocio):
+    for dias in range(1, 5):
+        guardar(sesion, negocio, dias, fecha=HOY - datetime.timedelta(days=dias), resumen="RC-1")
+    alerta = [a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "sin_actividad"]
+    assert len(alerta) == 1
+    assert alerta[0].severidad is Severidad.MEDIA
+
+
+def test_un_negocio_recien_dado_de_alta_no_alerta_por_inactividad(sesion, negocio):
+    """Sin historial no se puede decir que dejó de emitir."""
+    assert not [a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "sin_actividad"]
+
+
+def test_las_alertas_llegan_ordenadas_por_gravedad(sesion, negocio):
+    guardar(sesion, negocio, 1, estado=EstadoComprobante.PENDIENTE.value)
+    guardar(sesion, negocio, 2, estado=EstadoComprobante.RECHAZADO.value)
+    severidades = [a.severidad for a in alertas_de(sesion, negocio, HOY)]
+    assert severidades == sorted(
+        severidades, key=lambda s: {Severidad.CRITICA: 0, Severidad.ALTA: 1, Severidad.MEDIA: 2}[s]
+    )
+    assert severidades[0] is Severidad.CRITICA
+
+
+def test_la_bandeja_maestra_junta_todos_los_negocios(sesion, negocio):
+    from app.negocios.servicio import crear_negocio
+
+    otro = crear_negocio(
+        sesion,
+        ruc="20987654321",
+        razon_social="BODEGA DONA ROSA",
+        direccion="Av. Puno 500",
+        ubigeo="210101",
+        departamento="PUNO",
+        provincia="PUNO",
+        distrito="PUNO",
+    ).negocio
+    guardar(sesion, negocio, 1, estado=EstadoComprobante.RECHAZADO.value)
+    guardar(sesion, otro, 1, estado=EstadoComprobante.PENDIENTE.value)
+
+    todas = alertas_de_todos(sesion, HOY)
+    rucs = {a.negocio_ruc for a in todas}
+    assert rucs == {negocio.ruc, otro.ruc}
+    assert todas[0].severidad is Severidad.CRITICA
+
+
+def test_un_negocio_desactivado_no_aparece_en_la_bandeja(sesion, negocio):
+    guardar(sesion, negocio, 1, estado=EstadoComprobante.RECHAZADO.value)
+    negocio.activo = False
+    sesion.commit()
+    assert alertas_de_todos(sesion, HOY) == []
+
+
+def test_las_alertas_dicen_que_hacer(cliente_api, sesion, negocio):
+    guardar(sesion, negocio, 1, estado=EstadoComprobante.RECHAZADO.value)
+    cuerpo = cliente_api.get(f"{BASE}/alertas").json()
+    assert cuerpo["cantidad"] >= 1
+    for alerta in cuerpo["alertas"]:
+        assert alerta["accion"], "toda alerta debe decir qué hacer"
+        assert alerta["severidad"] in {"critica", "alta", "media"}
+
+
+# --- emitir deja rastro ----------------------------------------------------
+#
+# Estos tests existen porque la persistencia estuvo rota y la suite no lo
+# notó: se emitía a SUNAT correctamente pero no quedaba nada que consultar.
+
+
+def _sunat_responde(monkeypatch, cdr_xml: bytes):
+    """Simula a SUNAT devolviendo un CDR, sin tocar la red."""
+    import io
+    import zipfile
+
+    from app.tributacion.sunat.cliente_soap import ClienteSunat, RespuestaSunat
+
+    bufer = io.BytesIO()
+    with zipfile.ZipFile(bufer, "w") as paquete:
+        paquete.writestr("R-doc.xml", cdr_xml)
+    contenido = bufer.getvalue()
+
+    monkeypatch.setattr(
+        ClienteSunat,
+        "enviar_comprobante",
+        lambda self, nombre, datos: RespuestaSunat(
+            nombre_zip=f"R-{nombre}", contenido_zip=contenido
+        ),
+    )
+
+
+def _certificar(negocio, sesion, tmp_path):
+    from scripts.certificado_pruebas import crear_certificado_autofirmado
+
+    ruta = tmp_path / "c.pfx"
+    ruta.write_bytes(crear_certificado_autofirmado(ruc=negocio.ruc, password="x"))
+    negocio.certificado_ruta = str(ruta)
+    negocio.certificado_password = "x"
+    sesion.commit()
+
+
+def test_enviar_deja_el_comprobante_registrado(cliente_api, negocio, sesion, tmp_path, monkeypatch):
+    from tests.conftest import solicitud_boleta
+    from tests.test_cdr import construir_cdr
+
+    _certificar(negocio, sesion, tmp_path)
+    _sunat_responde(monkeypatch, construir_cdr("0", "La Boleta ha sido aceptada"))
+
+    respuesta = cliente_api.post("/api/v1/tributacion/enviar", json=solicitud_boleta())
+    assert respuesta.status_code == 200
+
+    guardados = listar_comprobantes(sesion, negocio)
+    assert len(guardados) == 1, "emitir debe dejar rastro consultable"
+    assert guardados[0].estado == EstadoComprobante.ACEPTADO.value
+    assert guardados[0].importe_total == Decimal("118.00")
+    assert guardados[0].cdr_archivo
+
+
+def test_lo_registrado_aparece_en_el_panel(cliente_api, negocio, sesion, tmp_path, monkeypatch):
+    from tests.conftest import solicitud_boleta
+    from tests.test_cdr import construir_cdr
+
+    _certificar(negocio, sesion, tmp_path)
+    _sunat_responde(monkeypatch, construir_cdr("0", "La Boleta ha sido aceptada"))
+    cliente_api.post("/api/v1/tributacion/enviar", json=solicitud_boleta())
+
+    dia = cliente_api.get(f"{BASE}/hoy").json()
+    assert dia["emitidos"] == 1
+    assert dia["facturado"] == "118.00"
+
+    listado = cliente_api.get(f"{BASE}/comprobantes").json()
+    assert listado["cantidad"] == 1
+    assert listado["comprobantes"][0]["comprobante"] == "B001-00000001"
+
+
+def test_un_envio_que_no_llega_queda_pendiente(cliente_api, negocio, sesion, tmp_path, monkeypatch):
+    """SUNAT caída: el cliente ya tiene su boleta, MINAT no puede olvidarla."""
+    from app.tributacion.sunat.cliente_soap import ClienteSunat, ErrorDeEnvio
+    from tests.conftest import solicitud_boleta
+
+    _certificar(negocio, sesion, tmp_path)
+
+    def caida(self, nombre, datos):
+        raise ErrorDeEnvio("No se pudo contactar a SUNAT")
+
+    monkeypatch.setattr(ClienteSunat, "enviar_comprobante", caida)
+
+    respuesta = cliente_api.post("/api/v1/tributacion/enviar", json=solicitud_boleta())
+    assert respuesta.status_code == 502
+
+    guardados = listar_comprobantes(sesion, negocio)
+    assert len(guardados) == 1
+    assert guardados[0].estado == EstadoComprobante.PENDIENTE.value
+
+    alertas = cliente_api.get(f"{BASE}/alertas").json()["alertas"]
+    assert any(a["tipo"] == "envio_incompleto" for a in alertas)

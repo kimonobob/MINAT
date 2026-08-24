@@ -10,6 +10,7 @@ from pydantic import ValidationError
 
 from app.api.dependencias import NegocioActual, Sesion
 from app.core.config import settings
+from app.negocios.comprobantes import registrar
 from app.negocios.modelos import Negocio
 from app.negocios.servicio import (
     ErrorDeNegocio,
@@ -236,6 +237,12 @@ def enviar_a_sunat(solicitud: SolicitudComprobante, negocio: NegocioActual, sesi
             tipo = clasificar(rechazo.codigo).value
         except ErrorDeCDR:
             tipo = "desconocido"
+        fila = registrar(negocio, calculado, constancia=None)
+        fila.estado = "rechazado"
+        fila.codigo_sunat = rechazo.codigo
+        fila.descripcion_sunat = rechazo.mensaje[:500]
+        sesion.add(fila)
+        sesion.commit()
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail={
@@ -247,11 +254,18 @@ def enviar_a_sunat(solicitud: SolicitudComprobante, negocio: NegocioActual, sesi
             },
         ) from rechazo
     except ErrorDeEnvio as error:
+        # El comprobante se emitió y consumió su número, pero SUNAT no lo
+        # tiene. Queda registrado como pendiente para que el panel lo muestre
+        # y se pueda reintentar; perderlo de vista sería mucho peor.
+        sesion.add(registrar(negocio, calculado, constancia=None))
+        sesion.commit()
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error)) from error
 
     nombre_cdr, cdr = extraer_xml(respuesta.contenido_zip)
     destino = _guardar_cdr(respuesta.nombre_zip, respuesta.contenido_zip, negocio)
     constancia = leer_cdr(cdr)
+    sesion.add(registrar(negocio, calculado, constancia, cdr_archivo=str(destino)))
+    sesion.commit()
 
     cuerpo = {
         "estado": constancia.estado.value,

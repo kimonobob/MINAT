@@ -55,7 +55,7 @@ def crear_tablas() -> None:
     Alcanza mientras el esquema solo crece. Cuando haya negocios en
     producción hará falta una herramienta de migraciones.
     """
-    from app.negocios import modelos  # noqa: F401  (registra los modelos)
+    from app.negocios import comprobantes, modelos  # noqa: F401  (registra los modelos)
 
     Base.metadata.create_all(bind=motor)
 

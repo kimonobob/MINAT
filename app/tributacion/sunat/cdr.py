@@ -57,6 +57,9 @@ class EstadoComprobante(str, Enum):
     ACEPTADO = "aceptado"
     ACEPTADO_CON_OBSERVACIONES = "aceptado_con_observaciones"
     RECHAZADO = "rechazado"
+    # Se emitió y consumió su número, pero el envío no llegó a completarse
+    # (SUNAT caída, corte de red). No está informado todavía.
+    PENDIENTE = "pendiente"
 
 
 def clasificar(codigo: str | int) -> TipoRespuesta:

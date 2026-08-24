@@ -84,6 +84,10 @@ Con el servidor activo:
 | POST   | `/api/v1/tributacion/enviar`    | Calcula, firma, empaqueta y envía a SUNAT         |
 | POST   | `/api/v1/tributacion/resumen`   | Envía el resumen diario de boletas; devuelve ticket |
 | GET    | `/api/v1/tributacion/ticket/{ticket}` | Consulta un envío asíncrono y trae el CDR   |
+| GET    | `/api/v1/panel/hoy`             | Cómo va el día: emitido, facturado y qué falló    |
+| GET    | `/api/v1/panel/comprobantes`    | Listado con filtros de fecha, tipo y estado       |
+| GET    | `/api/v1/panel/comprobantes/{serie}-{numero}` | Un comprobante con lo que dijo SUNAT |
+| GET    | `/api/v1/panel/alertas`         | Lo que requiere acción, por gravedad              |
 
 ## Motor tributario
 
@@ -354,7 +358,7 @@ La suite normal no toca la red: las respuestas de SUNAT se simulan. El envío re
 está marcado aparte y se ejecuta a propósito:
 
 ```bash
-pytest            # 260 pruebas, sin red
+pytest            # 287 pruebas, sin red
 pytest -m beta    # 3 envíos reales a e-beta.sunat.gob.pe
 ```
 
@@ -500,6 +504,52 @@ Dos decisiones deliberadas:
 
 Y para migrar un negocio que venía de otro proveedor, `fijar_correlativo` continúa la
 numeración donde la dejaron: si allá quedó en la 247, aquí sigue en la 248.
+
+
+## El panel: qué se emitió y qué requiere acción
+
+Hasta aquí MINAT emitía y olvidaba: el CDR quedaba en disco y no había nada que
+consultar. La tabla `comprobantes` guarda cada emisión con lo que respondió SUNAT, y
+es lo que el frontend lee.
+
+Es además el **registro de ventas** del negocio: cada fila es un comprobante con su
+constancia. Ese es el puente natural hacia el servicio contable, y no hay que
+construirlo aparte.
+
+### Cuatro estados
+
+| Estado | Qué significa |
+|---|---|
+| `aceptado` | SUNAT lo registró |
+| `aceptado_con_observaciones` | Registrado, con advertencias. **No es un error** |
+| `rechazado` | No quedó registrado. Requiere acción |
+| `pendiente` | Se emitió y consumió número, pero el envío no llegó a completarse |
+
+El cuarto es el incómodo: el cliente ya se llevó su comprobante y SUNAT no lo tiene.
+Antes eso se perdía; ahora queda registrado y genera una alerta crítica.
+
+### Las alertas son reglas, no adivinanzas
+
+Deterministas, auditables y gratis. Un modelo de lenguaje no aporta nada para saber
+que una factura fue rechazada —eso es una comparación—; aporta más arriba, redactando
+el aviso o priorizando la bandeja.
+
+| Alerta | Gravedad | Por qué |
+|---|---|---|
+| Boletas sin informar | crítica al acercarse el plazo | A los 7 días es infracción del contribuyente |
+| Envío incompleto | crítica | El cliente tiene su comprobante y SUNAT no |
+| Comprobante rechazado | alta | No quedó registrado |
+| Sin actividad hoy | media | Factura todos los días y hoy no; puede estar caído |
+
+Cada alerta dice **qué hacer**, y distingue lo que la mayoría confunde: una factura
+rechazada exige emitir una nueva porque el correlativo quedó quemado; una boleta
+rechazada se corrige y se reenvía con el mismo número.
+
+### Aislamiento entre negocios
+
+Toda consulta parte del `negocio.id` que resolvió la llave. Hay pruebas que verifican
+que un negocio no ve los comprobantes de otro ni pidiéndolos por número: responde 404,
+no el dato ajeno.
 
 ## Fuentes oficiales
 
