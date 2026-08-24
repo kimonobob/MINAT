@@ -356,6 +356,50 @@ pytest            # 175 pruebas, sin red
 pytest -m beta    # envía de verdad a e-beta.sunat.gob.pe
 ```
 
+
+## Lectura del CDR (Hito 6)
+
+`app/tributacion/sunat/cdr.py` convierte la Constancia de Recepción en algo que la
+caja pueda usar. Los rangos de códigos vienen de la sección 4.1 del manual del
+programador:
+
+| Código | Significado | Consecuencia |
+|---|---|---|
+| `0` | Aceptado | El comprobante quedó registrado |
+| `0100`–`0999` | Excepción de SUNAT | No se informó; se puede reenviar igual |
+| `1000`–`1999` | Excepción de formato del contribuyente | No se informó; corregir y reenviar |
+| `2000`–`3999` | Rechazo | **No** quedó registrado |
+| `4000`+ | Observación | Queda registrado, con advertencias |
+
+Las excepciones llegan como SOAP Fault; los rechazos y las observaciones llegan
+dentro del CDR.
+
+### El detalle que va a doler en la caja
+
+En **facturas**, un rechazo deja el correlativo *como usado*. Reintentar con el mismo
+número produce un segundo rechazo: hay que emitir un documento nuevo. Por eso
+`ConstanciaRecepcion.consume_numeracion(tipo)` existe, y por eso el endpoint devuelve
+`reemitir_con_otro_numero` cuando corresponde. En boletas y resúmenes no aplica.
+
+### Respuesta del endpoint
+
+`POST /api/v1/tributacion/enviar` ya no devuelve XML crudo:
+
+```json
+{
+  "estado": "aceptado",
+  "aceptado": true,
+  "codigo": "0",
+  "descripcion": "La Boleta numero B001-77541262, ha sido aceptada",
+  "comprobante": "B001-77541262",
+  "observaciones": [],
+  "cdr": { "guardado_en": "storage/cdr/R-...zip" }
+}
+```
+
+Un rechazo responde **422** con el código de SUNAT, su tipo clasificado y el aviso de
+si el correlativo quedó quemado.
+
 ## Fuentes oficiales
 
 Todo lo tributario de este proyecto sale de <https://cpe.sunat.gob.pe/guias-y-manuales>:

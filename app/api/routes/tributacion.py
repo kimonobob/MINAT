@@ -6,6 +6,7 @@ from fastapi.responses import Response
 from app.core.config import settings
 from app.tributacion.domain.comprobante import Comprobante, ComprobanteCalculado
 from app.tributacion.services.tax_calculator import TaxCalculator
+from app.tributacion.sunat.cdr import ErrorDeCDR, clasificar, leer_cdr
 from app.tributacion.sunat.cliente_soap import (
     URL_BETA,
     URL_PRODUCCION,
@@ -20,7 +21,7 @@ from app.tributacion.sunat.firma import (
     ErrorDeFirma,
     firmar_xml,
 )
-from app.tributacion.sunat.xml_builder import generar_xml, nombre_archivo
+from app.tributacion.sunat.xml_builder import generar_xml, nombre_archivo, numeracion
 
 router = APIRouter(prefix="/tributacion", tags=["Tributación"])
 
@@ -121,9 +122,9 @@ def _certificado_configurado() -> CertificadoDigital:
 def enviar_a_sunat(comprobante: Comprobante) -> dict:
     """Calcula, firma, empaqueta y envía el comprobante a SUNAT.
 
-    Devuelve el CDR tal como llegó, sin interpretarlo: leer el ResponseCode
-    y las observaciones es trabajo del Hito 6. El CDR se guarda en
-    `storage/cdr/` para no perderlo.
+    Devuelve el estado ya interpretado del comprobante y guarda el CDR en
+    `storage/cdr/`. Un rechazo responde 422 con el código de SUNAT y, si el
+    correlativo quedó quemado, con `reemitir_con_otro_numero`.
 
     En beta las credenciales son las publicadas por SUNAT ([RUC]MODDATOS);
     en producción hay que definir SUNAT_USER y SUNAT_PASSWORD con una clave
@@ -155,9 +156,21 @@ def enviar_a_sunat(comprobante: Comprobante) -> dict:
             nombre_zip(archivo_xml), paquete
         )
     except RechazoSunat as rechazo:
+        # Una excepción (códigos 0100-1999) llega como SOAP Fault: el
+        # documento no fue informado y se puede reenviar con el mismo número.
+        try:
+            tipo = clasificar(rechazo.codigo).value
+        except ErrorDeCDR:
+            tipo = "desconocido"
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail={"codigo": rechazo.codigo, "mensaje": rechazo.mensaje},
+            detail={
+                "estado": "rechazado",
+                "tipo": tipo,
+                "codigo": rechazo.codigo,
+                "mensaje": rechazo.mensaje,
+                "comprobante": numeracion(calculado),
+            },
         ) from rechazo
     except ErrorDeEnvio as error:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error)) from error
@@ -167,12 +180,25 @@ def enviar_a_sunat(comprobante: Comprobante) -> dict:
     destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_bytes(respuesta.contenido_zip)
 
-    return {
-        "archivo": archivo_xml,
+    constancia = leer_cdr(cdr)
+    cuerpo = {
+        "estado": constancia.estado.value,
+        "aceptado": constancia.aceptado,
+        "codigo": constancia.codigo,
+        "descripcion": constancia.descripcion,
+        "comprobante": constancia.comprobante,
         "ambiente": settings.SUNAT_ENV,
-        "cdr": {
-            "archivo": nombre_cdr,
-            "guardado_en": str(destino),
-            "xml": cdr.decode("ISO-8859-1"),
-        },
+        "observaciones": [
+            {"codigo": o.codigo, "descripcion": o.descripcion} for o in constancia.observaciones
+        ],
+        "archivo": archivo_xml,
+        "cdr": {"archivo": nombre_cdr, "guardado_en": str(destino)},
     }
+
+    if not constancia.aceptado:
+        # El comprobante NO quedó registrado. En facturas el correlativo ya
+        # se considera usado: hay que emitir uno nuevo, no reintentar.
+        cuerpo["reemitir_con_otro_numero"] = constancia.consume_numeracion(comprobante.tipo)
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=cuerpo)
+
+    return cuerpo

@@ -19,9 +19,9 @@ class EmpresaEmisora(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ruc: str
-    # SUNAT: cbc:RegistrationName y cbc:Name son an..100.
-    razon_social: str = Field(min_length=1, max_length=100)
-    nombre_comercial: str | None = Field(default=None, max_length=100)
+    # SUNAT: cbc:RegistrationName del emisor es an..1500 (ERROR 1037).
+    razon_social: str = Field(min_length=3, max_length=1500)
+    nombre_comercial: str | None = Field(default=None, max_length=1500)
     direccion: str = Field(min_length=1)
     ubigeo: str
     departamento: str = Field(min_length=1)

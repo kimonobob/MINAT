@@ -51,27 +51,51 @@ def construir_linea(**cambios) -> ComprobanteItem:
 # --- an..100: nombres y razón social --------------------------------------
 
 
-def test_razon_social_de_100_caracteres_pasa():
-    assert len(construir_emisor(razon_social="A" * 100).razon_social) == 100
+def test_razon_social_de_1500_caracteres_pasa():
+    """an..1500 según las reglas vigentes (ERROR 1037/2021)."""
+    assert len(construir_emisor(razon_social="A" * 1500).razon_social) == 1500
 
 
-def test_razon_social_de_101_caracteres_falla():
+def test_razon_social_de_1501_caracteres_falla():
     with pytest.raises(ValidationError):
-        construir_emisor(razon_social="A" * 101)
+        construir_emisor(razon_social="A" * 1501)
 
 
-def test_nombre_comercial_supera_100_falla():
+def test_nombre_comercial_supera_1500_falla():
     with pytest.raises(ValidationError):
-        construir_emisor(nombre_comercial="A" * 101)
+        construir_emisor(nombre_comercial="A" * 1501)
 
 
-def test_nombre_del_cliente_supera_100_falla():
+def test_nombre_del_cliente_supera_1500_falla():
     with pytest.raises(ValidationError):
         Cliente(
             tipo_documento=TipoDocumentoIdentidad.DNI,
             numero_documento="12345678",
-            nombre_razon_social="A" * 101,
+            nombre_razon_social="A" * 1501,
         )
+
+
+def test_nombre_de_menos_de_tres_caracteres_falla():
+    """SUNAT rechaza con ERROR 2022: exige un mínimo de 3 caracteres.
+
+    Encontrado enviando de verdad: un cliente llamado "X" produce
+    'RegistrationName - El dato ingresado no cumple con el estandar'.
+    """
+    with pytest.raises(ValidationError):
+        Cliente(
+            tipo_documento=TipoDocumentoIdentidad.DNI,
+            numero_documento="12345678",
+            nombre_razon_social="X",
+        )
+
+
+def test_nombre_de_exactamente_tres_caracteres_pasa():
+    cliente = Cliente(
+        tipo_documento=TipoDocumentoIdentidad.DNI,
+        numero_documento="12345678",
+        nombre_razon_social="ABC",
+    )
+    assert cliente.nombre_razon_social == "ABC"
 
 
 # --- an..250 / an..30: ítem -----------------------------------------------

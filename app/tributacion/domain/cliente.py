@@ -18,8 +18,9 @@ class Cliente(BaseModel):
 
     tipo_documento: TipoDocumentoIdentidad
     numero_documento: str
-    # SUNAT: cbc:RegistrationName es an..100.
-    nombre_razon_social: str = Field(min_length=1, max_length=100)
+    # SUNAT: cbc:RegistrationName es an..1500 y exige un MINIMO de 3
+    # caracteres (ERROR 2022). Un nombre de una letra lo rechaza.
+    nombre_razon_social: str = Field(min_length=3, max_length=1500)
     direccion: str | None = None
     email: str | None = None
 
