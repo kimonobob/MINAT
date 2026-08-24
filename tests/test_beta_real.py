@@ -164,3 +164,82 @@ def test_factura_con_descuento_exonerado_y_tildes_es_aceptada(certificado):
         ],
     )
     exigir_aceptado(enviar(comprobante, certificado))
+
+
+def test_resumen_diario_de_boletas_es_aceptado(certificado):
+    """El flujo asíncrono completo: sendSummary -> ticket -> getStatus -> CDR.
+
+    Es como el chifa emitirá de verdad: las boletas del día en un solo envío.
+    """
+    import time as reloj
+    from decimal import Decimal as D
+
+    from app.tributacion.domain.resumen import LineaResumen, ResumenDiario
+    from app.tributacion.domain.tiempo import fecha_emision_peru
+    from app.tributacion.sunat.cdr import leer_cdr
+    from app.tributacion.sunat.cliente_soap import EstadoTicket
+    from app.tributacion.sunat.resumen_builder import generar_resumen_xml
+
+    hoy = fecha_emision_peru()
+    base = correlativo()
+
+    def boleta_del_dia(numero: int, precio: str, afectacion=TipoAfectacionIGV.GRAVADO):
+        comprobante = Comprobante(
+            tipo=TipoComprobante.BOLETA,
+            serie="B001",
+            numero=numero,
+            fecha_emision=hoy,
+            emisor=emisor(),
+            establecimiento=establecimiento(),
+            cliente=Cliente(
+                tipo_documento=TipoDocumentoIdentidad.DNI,
+                numero_documento="12345678",
+                nombre_razon_social="JUAN PEREZ QUISPE",
+            ),
+            items=[
+                ComprobanteItem(
+                    codigo="P001",
+                    descripcion="Arroz Chaufa de Pollo",
+                    unidad_medida=UnidadMedida.NIU,
+                    cantidad=D("1"),
+                    precio_unitario=D(precio),
+                    afectacion_igv=afectacion,
+                )
+            ],
+        )
+        return TaxCalculator().calcular(comprobante)
+
+    resumen = ResumenDiario(
+        emisor=emisor(),
+        fecha_emision=hoy,
+        fecha_generacion=hoy,
+        correlativo=(base % 99_999) + 1,
+        lineas=[
+            LineaResumen.desde_comprobante(boleta_del_dia(base + 1, "118.00")),
+            LineaResumen.desde_comprobante(
+                boleta_del_dia(base + 2, "50.00", TipoAfectacionIGV.EXONERADO)
+            ),
+        ],
+    )
+
+    firmado = firmar_xml(generar_resumen_xml(resumen), certificado)
+    archivo = resumen.nombre_archivo
+    cliente = ClienteSunat(Credenciales.beta(RUC))
+
+    ticket = cliente.enviar_resumen(nombre_zip(archivo), empaquetar(archivo, firmado))
+    assert ticket
+
+    for _ in range(10):
+        respuesta = cliente.consultar_ticket(ticket)
+        if respuesta.listo:
+            break
+        reloj.sleep(3)
+    else:
+        pytest.fail(f"El ticket {ticket} sigue en proceso")
+
+    assert respuesta.estado is EstadoTicket.PROCESADO, (
+        f"SUNAT devolvió estado {respuesta.estado.name}"
+    )
+    _, cdr = extraer_xml(respuesta.contenido_zip)
+    constancia = leer_cdr(cdr)
+    assert constancia.aceptado, constancia.resumen()

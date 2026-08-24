@@ -82,6 +82,8 @@ Con el servidor activo:
 | POST   | `/api/v1/tributacion/xml`       | XML UBL 2.1 del comprobante, sin firmar           |
 | POST   | `/api/v1/tributacion/xml/firmado` | XML UBL 2.1 firmado digitalmente (XAdES-BES)    |
 | POST   | `/api/v1/tributacion/enviar`    | Calcula, firma, empaqueta y envía a SUNAT         |
+| POST   | `/api/v1/tributacion/resumen`   | Envía el resumen diario de boletas; devuelve ticket |
+| GET    | `/api/v1/tributacion/ticket/{ticket}` | Consulta un envío asíncrono y trae el CDR   |
 
 ## Motor tributario
 
@@ -352,8 +354,8 @@ La suite normal no toca la red: las respuestas de SUNAT se simulan. El envío re
 está marcado aparte y se ejecuta a propósito:
 
 ```bash
-pytest            # 175 pruebas, sin red
-pytest -m beta    # envía de verdad a e-beta.sunat.gob.pe
+pytest            # 232 pruebas, sin red
+pytest -m beta    # 3 envíos reales a e-beta.sunat.gob.pe
 ```
 
 
@@ -400,6 +402,48 @@ número produce un segundo rechazo: hay que emitir un documento nuevo. Por eso
 Un rechazo responde **422** con el código de SUNAT, su tipo clasificado y el aviso de
 si el correlativo quedó quemado.
 
+
+## Resumen diario de boletas
+
+**Así es como el chifa emite de verdad.** Las boletas no se informan una por una: se
+agrupan en un resumen del día, que se envía el mismo día o dentro de los siete
+calendario siguientes.
+
+Verificado contra beta: *"El Resumen diario RC-20260823-41870, ha sido aceptado"*.
+
+### El flujo es asíncrono
+
+```
+sendSummary  →  ticket  →  getStatus  →  CDR
+```
+
+`getStatus` responde `98` (en proceso), `0` (procesado) o `99` (con errores). Solo con
+`0` o `99` viene el ZIP de la constancia. Interpretarla usa el mismo `cdr.py` del
+Hito 6, sin cambios.
+
+### El resumen NO es un Invoice
+
+Es un documento propio de SUNAT (`SummaryDocuments`) y difiere en cosas que es fácil
+pasar por alto:
+
+- **UBL 2.0 y CustomizationID 1.1**, no 2.1 y 2.0 como el comprobante.
+- El emisor va con `cbc:CustomerAssignedAccountID` + `cbc:AdditionalAccountID`, no con
+  `PartyIdentification`.
+- Los totales por tipo de operación viajan como `sac:BillingPayment` repetido,
+  distinguidos por `cbc:InstructionID`: `01` gravadas, `02` exoneradas, `03` inafectas,
+  `04` exportación, `05` gratuitas.
+- Se expresa **siempre en soles**. Una boleta en dólares no entra al resumen y MINAT
+  lo rechaza al armarlo.
+
+### Identificación
+
+`cbc:ID` sigue el formato `RC-YYYYMMDD-N` (correlativo de 1 a 5 dígitos) y **debe
+coincidir con el nombre del archivo** (ERROR 2220). La fecha del identificador es la
+de generación, no la de las boletas: esas van en `cbc:ReferenceDate`.
+
+El puente con la caja es `LineaResumen.desde_comprobante()`: reutiliza los totales que
+el motor ya calculó para imprimir el ticket, sin recalcular nada.
+
 ## Fuentes oficiales
 
 Todo lo tributario de este proyecto sale de <https://cpe.sunat.gob.pe/guias-y-manuales>:
@@ -412,6 +456,7 @@ Todo lo tributario de este proyecto sale de <https://cpe.sunat.gob.pe/guias-y-ma
 | Archivo XSD 2.1 | 28/02/2022 |
 | Anexo N.° 8 — Catálogo de códigos | RS 245-2017 |
 | Manual del programador (SEE - Sistemas del Contribuyente) | vigente |
+| Guía XML — Resumen diario de boletas y notas electrónicas | v2.0 |
 | Servicios Web disponibles (beta y producción) | vigente |
 
 Las guías XML son las que SUNAT publica hoy como vigentes; las **reglas de validación**

@@ -5,6 +5,7 @@ from fastapi.responses import Response
 
 from app.core.config import settings
 from app.tributacion.domain.comprobante import Comprobante, ComprobanteCalculado
+from app.tributacion.domain.resumen import ResumenDiario
 from app.tributacion.services.tax_calculator import TaxCalculator
 from app.tributacion.sunat.cdr import ErrorDeCDR, clasificar, leer_cdr
 from app.tributacion.sunat.cliente_soap import (
@@ -21,6 +22,7 @@ from app.tributacion.sunat.firma import (
     ErrorDeFirma,
     firmar_xml,
 )
+from app.tributacion.sunat.resumen_builder import generar_resumen_xml
 from app.tributacion.sunat.xml_builder import generar_xml, nombre_archivo, numeracion
 
 router = APIRouter(prefix="/tributacion", tags=["Tributación"])
@@ -202,3 +204,101 @@ def enviar_a_sunat(comprobante: Comprobante) -> dict:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=cuerpo)
 
     return cuerpo
+
+
+def _credenciales_y_url() -> tuple[Credenciales, str]:
+    """Elige ambiente y credenciales segun SUNAT_ENV."""
+    ruc = settings.SUNAT_RUC
+    if settings.SUNAT_ENV == "beta":
+        return Credenciales.beta(ruc), URL_BETA
+    if not settings.SUNAT_USER or not settings.SUNAT_PASSWORD:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Falta SUNAT_USER y SUNAT_PASSWORD para enviar a produccion",
+        )
+    return (
+        Credenciales(ruc=ruc, usuario=settings.SUNAT_USER, password=settings.SUNAT_PASSWORD),
+        URL_PRODUCCION,
+    )
+
+
+@router.post("/resumen")
+def enviar_resumen_diario(resumen: ResumenDiario) -> dict:
+    """Envía el resumen diario de boletas y devuelve el ticket.
+
+    Las boletas no se informan una por una: van agrupadas en el resumen del
+    día. El envío es asíncrono, así que SUNAT responde un ticket y la
+    constancia se recoge después con `GET /tributacion/ticket/{ticket}`.
+    """
+    certificado = _certificado_configurado()
+    credenciales = Credenciales.beta(resumen.emisor.ruc)
+    url = URL_BETA
+    if settings.SUNAT_ENV != "beta":
+        if not settings.SUNAT_USER or not settings.SUNAT_PASSWORD:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Falta SUNAT_USER y SUNAT_PASSWORD para enviar a produccion",
+            )
+        credenciales = Credenciales(
+            ruc=resumen.emisor.ruc,
+            usuario=settings.SUNAT_USER,
+            password=settings.SUNAT_PASSWORD,
+        )
+        url = URL_PRODUCCION
+
+    archivo = resumen.nombre_archivo
+    paquete = empaquetar(archivo, firmar_xml(generar_resumen_xml(resumen), certificado))
+    try:
+        ticket = ClienteSunat(credenciales, url=url).enviar_resumen(nombre_zip(archivo), paquete)
+    except RechazoSunat as rechazo:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"codigo": rechazo.codigo, "mensaje": rechazo.mensaje},
+        ) from rechazo
+    except ErrorDeEnvio as error:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error)) from error
+
+    return {
+        "ticket": ticket,
+        "resumen": resumen.identificador,
+        "archivo": archivo,
+        "comprobantes": len(resumen.lineas),
+        "ambiente": settings.SUNAT_ENV,
+    }
+
+
+@router.get("/ticket/{ticket}")
+def consultar_ticket(ticket: str) -> dict:
+    """Consulta un envío asíncrono y devuelve la constancia si ya está lista."""
+    credenciales, url = _credenciales_y_url()
+    try:
+        respuesta = ClienteSunat(credenciales, url=url).consultar_ticket(ticket)
+    except RechazoSunat as rechazo:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"codigo": rechazo.codigo, "mensaje": rechazo.mensaje},
+        ) from rechazo
+    except ErrorDeEnvio as error:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error)) from error
+
+    if not respuesta.listo:
+        return {"ticket": ticket, "estado": "en_proceso", "listo": False}
+
+    nombre_cdr, cdr = extraer_xml(respuesta.contenido_zip)
+    destino = Path("storage/cdr") / f"R-{ticket}.zip"
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_bytes(respuesta.contenido_zip)
+
+    constancia = leer_cdr(cdr)
+    return {
+        "ticket": ticket,
+        "listo": True,
+        "estado": constancia.estado.value,
+        "aceptado": constancia.aceptado,
+        "codigo": constancia.codigo,
+        "descripcion": constancia.descripcion,
+        "observaciones": [
+            {"codigo": o.codigo, "descripcion": o.descripcion} for o in constancia.observaciones
+        ],
+        "cdr": {"archivo": nombre_cdr, "guardado_en": str(destino)},
+    }

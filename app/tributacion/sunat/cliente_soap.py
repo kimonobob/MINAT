@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
+from enum import Enum
 from xml.sax.saxutils import escape
 
 import httpx
@@ -90,6 +91,30 @@ class Credenciales:
         return f"{self.ruc}{self.usuario}"
 
 
+class EstadoTicket(str, Enum):
+    """statusCode que devuelve getStatus (manual del programador, 2.5)."""
+
+    PROCESADO = "0"
+    EN_PROCESO = "98"
+    CON_ERRORES = "99"
+
+
+@dataclass(frozen=True)
+class RespuestaTicket:
+    """Resultado de consultar un ticket.
+
+    Mientras el estado sea EN_PROCESO no hay CDR todavía. Con PROCESADO o
+    CON_ERRORES viene el ZIP de la constancia.
+    """
+
+    estado: EstadoTicket
+    contenido_zip: bytes | None
+
+    @property
+    def listo(self) -> bool:
+        return self.estado is not EstadoTicket.EN_PROCESO
+
+
 @dataclass(frozen=True)
 class RespuestaSunat:
     """Lo que devuelve `sendBill`: un ZIP con el CDR dentro."""
@@ -98,7 +123,8 @@ class RespuestaSunat:
     contenido_zip: bytes
 
 
-def _sobre_send_bill(credenciales: Credenciales, nombre: str, zip_base64: str) -> bytes:
+def _sobre(credenciales: Credenciales, cuerpo: str) -> bytes:
+    """Envuelve el cuerpo en el sobre SOAP con la cabecera WS-Security."""
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <soapenv:Envelope xmlns:soapenv="{NS_SOAP}" xmlns:ser="{NS_SERVICIO}" xmlns:wsse="{NS_WSSE}">
   <soapenv:Header>
@@ -109,13 +135,17 @@ def _sobre_send_bill(credenciales: Credenciales, nombre: str, zip_base64: str) -
       </wsse:UsernameToken>
     </wsse:Security>
   </soapenv:Header>
-  <soapenv:Body>
-    <ser:sendBill>
-      <fileName>{escape(nombre)}</fileName>
-      <contentFile>{zip_base64}</contentFile>
-    </ser:sendBill>
-  </soapenv:Body>
+  <soapenv:Body>{cuerpo}</soapenv:Body>
 </soapenv:Envelope>""".encode()
+
+
+def _cuerpo_envio(operacion: str, nombre: str, zip_base64: str) -> str:
+    return (
+        f"<ser:{operacion}>"
+        f"<fileName>{escape(nombre)}</fileName>"
+        f"<contentFile>{zip_base64}</contentFile>"
+        f"</ser:{operacion}>"
+    )
 
 
 class ClienteSunat:
@@ -138,47 +168,98 @@ class ClienteSunat:
         levanta `RechazoSunat` con el código de retorno: es una respuesta
         legítima del servicio, no un fallo de red.
         """
-        sobre = _sobre_send_bill(
-            self.credenciales, nombre_zip, base64.b64encode(contenido_zip).decode("ascii")
+        respuesta = self._llamar(
+            "sendBill",
+            _cuerpo_envio("sendBill", nombre_zip, base64.b64encode(contenido_zip).decode("ascii")),
         )
+        return self._leer_respuesta(respuesta, nombre_zip)
+
+    def enviar_resumen(self, nombre_zip: str, contenido_zip: bytes) -> str:
+        """Invoca `sendSummary` y devuelve el ticket de procesamiento.
+
+        El resumen diario es asíncrono: SUNAT no responde el CDR en el acto
+        sino un ticket que se consulta después con `consultar_ticket`.
+        """
+        respuesta = self._llamar(
+            "sendSummary",
+            _cuerpo_envio(
+                "sendSummary", nombre_zip, base64.b64encode(contenido_zip).decode("ascii")
+            ),
+        )
+        sobre = self._parsear(respuesta)
+        self._exigir_sin_fallo(sobre, respuesta)
+        ticket = sobre.find(".//{*}ticket")
+        if ticket is None or not (ticket.text or "").strip():
+            raise ErrorDeEnvio(f"sendSummary no devolvió ticket: {respuesta.text[:300]}")
+        return ticket.text.strip()
+
+    def consultar_ticket(self, ticket: str) -> RespuestaTicket:
+        """Invoca `getStatus` con el ticket de un envío asíncrono."""
+        respuesta = self._llamar(
+            "getStatus", f"<ser:getStatus><ticket>{escape(ticket)}</ticket></ser:getStatus>"
+        )
+        sobre = self._parsear(respuesta)
+        self._exigir_sin_fallo(sobre, respuesta)
+
+        codigo = sobre.find(".//{*}statusCode")
+        if codigo is None or not (codigo.text or "").strip():
+            raise ErrorDeEnvio(f"getStatus no devolvió statusCode: {respuesta.text[:300]}")
+        crudo = codigo.text.strip()
         try:
-            respuesta = httpx.post(
+            estado = EstadoTicket(crudo)
+        except ValueError as error:
+            raise ErrorDeEnvio(f"statusCode desconocido: {crudo!r}") from error
+
+        contenido = sobre.find(".//{*}content")
+        datos = (
+            base64.b64decode(contenido.text)
+            if contenido is not None and (contenido.text or "").strip()
+            else None
+        )
+        return RespuestaTicket(estado=estado, contenido_zip=datos)
+
+    def _llamar(self, operacion: str, cuerpo: str) -> httpx.Response:
+        try:
+            return httpx.post(
                 self.url,
-                content=sobre,
+                content=_sobre(self.credenciales, cuerpo),
                 headers={
                     "Content-Type": "text/xml; charset=utf-8",
-                    "SOAPAction": "urn:sendBill",
+                    "SOAPAction": f"urn:{operacion}",
                 },
                 timeout=self.tiempo_limite,
             )
         except httpx.HTTPError as error:
             raise ErrorDeEnvio(f"No se pudo contactar a {self.url}: {error}") from error
 
-        return self._leer_respuesta(respuesta, nombre_zip)
-
-    def _leer_respuesta(self, respuesta: httpx.Response, nombre_zip: str) -> RespuestaSunat:
+    @staticmethod
+    def _parsear(respuesta: httpx.Response):
         try:
-            sobre = etree.fromstring(respuesta.content)
+            return etree.fromstring(respuesta.content)
         except etree.XMLSyntaxError as error:
             raise ErrorDeEnvio(
                 f"SUNAT respondió HTTP {respuesta.status_code} con algo que no es XML: "
                 f"{respuesta.text[:300]}"
             ) from error
 
+    def _exigir_sin_fallo(self, sobre, respuesta: httpx.Response) -> None:
         fallo = sobre.find(f".//{{{NS_SOAP}}}Fault")
         if fallo is not None:
             raise self._como_rechazo(fallo)
-
-        # Un error HTTP sin SOAP Fault no viene de SUNAT sino de la
-        # infraestructura (proxy, balanceador, mantenimiento). La página de
-        # error suele ser HTML bien formado, así que sin esta comprobación se
-        # confundiría con una respuesta legítima sin applicationResponse.
         if respuesta.status_code >= 400:
             raise ErrorDeEnvio(
                 f"SUNAT respondió HTTP {respuesta.status_code} sin un SOAP Fault; "
                 f"parece un problema del servicio, no del comprobante: "
                 f"{respuesta.text[:200]}"
             )
+
+    def _leer_respuesta(self, respuesta: httpx.Response, nombre_zip: str) -> RespuestaSunat:
+        # Un error HTTP sin SOAP Fault no viene de SUNAT sino de la
+        # infraestructura (proxy, balanceador, mantenimiento). La página de
+        # error suele ser HTML bien formado, así que sin esa comprobación se
+        # confundiría con una respuesta legítima sin applicationResponse.
+        sobre = self._parsear(respuesta)
+        self._exigir_sin_fallo(sobre, respuesta)
 
         documento = sobre.find(".//{*}applicationResponse")
         if documento is None or not (documento.text or "").strip():
@@ -213,6 +294,8 @@ __all__ = [
     "ClienteSunat",
     "Credenciales",
     "ErrorDeEnvio",
+    "EstadoTicket",
     "RechazoSunat",
     "RespuestaSunat",
+    "RespuestaTicket",
 ]
