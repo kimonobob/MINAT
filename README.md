@@ -15,28 +15,32 @@ Plataforma modular en Python/FastAPI que prepara la base para facturación elect
 ## Estructura
 
 ```
-MINAT/
+minat/
 ├── app/
-│   ├── main.py              # Aplicación FastAPI
-│   ├── core/
-│   │   ├── config.py        # Configuración por variables de entorno
-│   │   └── database.py      # Motor y sesión SQLAlchemy
-│   ├── api/routes/          # Endpoints (health)
-│   ├── tributacion/         # models/ services/ sunat/  (reservado)
-│   ├── empresas/            # reservado
-│   ├── productos/           # reservado
-│   ├── clientes/            # reservado
-│   └── ventas/              # reservado
-├── tests/                   # Tests con pytest
-├── data/                    # Base SQLite local
-└── storage/                 # xml/ cdr/ pdf/ certificates/
+│   ├── main.py                    # Aplicación FastAPI
+│   ├── core/config.py             # Configuración por variables de entorno
+│   ├── api/routes/                # health.py, tributacion.py
+│   ├── tributacion/
+│   │   ├── domain/                # Modelo tributario en Decimal puro
+│   │   │   ├── money.py           # Redondeo centralizado y tipo sin float
+│   │   │   ├── tiempo.py          # Fecha/hora de emisión en hora peruana
+│   │   │   ├── enums.py           # Catálogos SUNAT 01, 02, 06, 07, 51
+│   │   │   ├── empresa.py cliente.py producto.py
+│   │   │   └── item.py comprobante.py totales.py documentos.py
+│   │   ├── services/              # tax_calculator.py, document_validator.py
+│   │   └── sunat/                 # UBL 2.1
+│   │       ├── catalogos.py       # Namespaces y códigos oficiales
+│   │       ├── numero_letras.py   # Leyenda 1000 (monto en letras)
+│   │       └── xml_builder.py     # Generador del XML
+│   ├── empresas/ productos/ clientes/ ventas/    # reservados
+├── tests/                         # 100 tests con pytest
+├── data/                          # Base SQLite local
+└── storage/                       # xml/ cdr/ pdf/ certificates/
 ```
 
 ## Puesta en marcha
 
 ```bash
-cd MINAT
-
 # 1. Entorno virtual
 python -m venv .venv
 .venv\Scripts\activate          # Windows
