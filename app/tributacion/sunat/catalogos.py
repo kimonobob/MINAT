@@ -36,6 +36,7 @@ URI_CATALOGO_01 = f"{_BASE_CATALOGO}:catalogo01"  # tipo de documento
 URI_CATALOGO_06 = f"{_BASE_CATALOGO}:catalogo06"  # documento de identidad
 URI_CATALOGO_07 = f"{_BASE_CATALOGO}:catalogo07"  # afectación IGV
 URI_CATALOGO_16 = f"{_BASE_CATALOGO}:catalogo16"  # tipo de precio
+URI_CATALOGO_53 = f"{_BASE_CATALOGO}:catalogo53"  # motivo de cargo/descuento
 # La guía usa "catalogo17" en el schemeURI de cbc:ProfileID aunque el dato
 # pertenezca al catálogo 51 (tipo de operación). Se respeta el literal oficial.
 URI_CATALOGO_TIPO_OPERACION = f"{_BASE_CATALOGO}:catalogo17"
@@ -50,6 +51,7 @@ LISTA_TIPO_OPERACION = "SUNAT:Identificador de Tipo de Operación"
 LISTA_DOCUMENTO_IDENTIDAD = "SUNAT:Identificador de Documento de Identidad"
 LISTA_AFECTACION_IGV = "SUNAT:Codigo de Tipo de Afectación del IGV"
 LISTA_TIPO_PRECIO = "SUNAT:Indicador de Tipo de Precio"
+LISTA_CARGO_DESCUENTO = "Cargo/descuento"
 
 ESQUEMA_CATEGORIA_IMPUESTO = "UN/ECE 5305"
 ESQUEMA_TRIBUTO = "UN/ECE 5153"
@@ -63,6 +65,16 @@ MONEDA_LISTA_NOMBRE = "Currency"
 # --- Catálogo 52: leyendas -------------------------------------------------
 
 LEYENDA_MONTO_EN_LETRAS = "1000"
+
+# --- Catálogo 53: motivo de cargo/descuento -------------------------------
+
+# Las reglas de validación de SUNAT (30.07.2026) fijan el significado:
+#   '00' descuento que SÍ afecta la base imponible del ítem
+#   '01' descuento que NO afecta la base imponible
+# El descuento de MINAT rebaja el valor de venta, así que es '00'. Esto
+# importa: cbc:AllowanceTotalAmount suma únicamente los descuentos '01' y
+# los globales '03', nunca los '00'.
+DESCUENTO_AFECTA_BASE = "00"
 
 # --- Catálogo 16: tipo de precio ------------------------------------------
 

@@ -199,13 +199,47 @@ Nombre de archivo SUNAT: `RUC-TipoDocumento-Serie-Correlativo.xml`, por ejemplo
   lo documenta. La boleta no está alcanzada, así que no lo emite. El crédito exige
   declarar saldo y cuotas: se implementará cuando exista el caso de uso.
 
-### Coherencia de línea: un céntimo, acotado
+### Coherencia de línea: un céntimo, dentro de tolerancia
 
 Con descuento sobre un ítem gravado, MINAT prioriza que **caja cuadre exacto**
 (`valor_venta + igv == importe_final` siempre). El costo es que
 `valor_unitario × cantidad − descuento` puede diferir en un céntimo de
-`LineExtensionAmount`. Hay un test que acota esa diferencia a `≤ 0.01` sobre varios
-casos límite: si alguna vez creciera, se detecta aquí y no en el validador de SUNAT.
+`LineExtensionAmount`.
+
+Las reglas de validación de SUNAT (30.07.2026) resuelven la duda: las
+comprobaciones de coherencia de importes se evalúan **con una tolerancia de ±1**
+(una unidad de moneda entera). Un céntimo entra con enorme holgura. Aun así hay un
+test que acota la diferencia a `≤ 0.01` sobre casos límite, para enterarnos aquí si
+alguna vez creciera.
+
+### Validación contra el XSD oficial
+
+`tests/test_xsd_oficial.py` valida el XML generado contra los esquemas oficiales
+(`schemas/ubl21/`, del "Archivo XSD 2.1" del 28/02/2022). Es la prueba estructural
+más fuerte posible sin conectarse: si el documento no pasa el esquema, SUNAT lo
+rechaza sin mirar el contenido tributario.
+
+Se cubren boleta simple, boleta con gravado/exonerado/inafecto y descuento, factura
+con forma de pago, cliente genérico, moneda extranjera, 20 líneas y cantidad decimal.
+
+Un comprobante **sin firmar no valida**, y es correcto: `ext:ExtensionContent` no
+admite estar vacío. Las pruebas insertan una firma de mentira con la forma que exige
+xmldsig para poder verificar todo lo demás; el Hito 4 pondrá la real en ese lugar.
+Hay un test que fija esa expectativa para que nadie confunda el XML del Hito 3 con un
+documento listo para enviar.
+
+### Correcciones que solo aparecieron en las reglas de validación
+
+La guía XML de 2017 sigue siendo la vigente para la estructura, pero las **reglas de
+validación actualizadas al 30.07.2026** contradicen su ejemplo en dos puntos:
+
+- **`cbc:AllowanceTotalAmount` no se emite** (ERROR 2065: "distinto de cero"). Solo
+  acumula descuentos que *no* afectan la base imponible — los de línea con motivo
+  `'01'` y los globales `'03'`. MINAT solo produce descuentos `'00'`, así que el total
+  sería siempre cero. El ejemplo de la guía lo declara en `0.00` y hoy sería rechazado.
+- **El descuento de línea declara su motivo** (ERROR 3073: `AllowanceChargeReasonCode`
+  es obligatorio, catálogo 53). MINAT usa `'00'`, el descuento que sí afecta la base,
+  que es exactamente lo que hace al rebajar el valor de venta.
 
 ### Pendiente de verificar antes de producción
 
@@ -213,3 +247,20 @@ La letra de categoría de `cac:TaxCategory/cbc:ID` (UN/ECE 5305) está confirmad
 guía **solo para gravado** (`S`). Los valores `E` (exonerado), `O` (inafecto) y `G`
 (exportación) provienen de la semántica UN/ECE 5305 y del uso estándar del mercado
 peruano. Se confirman contra SUNAT beta en el Hito 5.
+
+
+## Fuentes oficiales
+
+Todo lo tributario de este proyecto sale de <https://cpe.sunat.gob.pe/guias-y-manuales>:
+
+| Documento | Versión usada |
+|---|---|
+| Guía de Elaboración de Documentos XML — Boleta Electrónica UBL 2.1 | v1.0, mayo 2017 |
+| Guía de Elaboración de Documentos XML — Factura Electrónica UBL 2.1 | v1.0, mayo 2017 |
+| Reglas de validación | actualizado al 30.07.2026 |
+| Archivo XSD 2.1 | 28/02/2022 |
+| Anexo N.° 8 — Catálogo de códigos | RS 245-2017 |
+
+Las guías XML son las que SUNAT publica hoy como vigentes; las **reglas de validación**
+se actualizan mucho más seguido y mandan sobre los ejemplos de las guías cuando hay
+contradicción. Conviene revisarlas antes de cada hito.

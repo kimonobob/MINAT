@@ -168,12 +168,17 @@ def test_no_emite_taxsubtotal_de_tributos_sin_base(comprobante_factory, cliente_
     assert len(raiz.findall(f"{CAC}TaxTotal/{CAC}TaxSubtotal")) == 1
 
 
-def test_descuento_por_item_no_entra_en_allowancetotalamount(comprobante_factory, cliente_dni):
-    """AllowanceTotalAmount es solo para descuentos GLOBALES del comprobante."""
+def test_no_se_emite_allowancetotalamount(comprobante_factory, cliente_dni):
+    """SUNAT (ERROR 2065) exige que este importe sea distinto de cero.
+
+    Solo acumula descuentos que NO afectan la base ('01' de línea y '03'
+    globales). MINAT solo genera descuentos '00', así que siempre daría
+    cero: el tag es opcional y omitirlo es lo correcto.
+    """
     items = [construir_item(precio_unitario="118.00", descuento="18.00")]
     raiz = construir_arbol(boleta(comprobante_factory, cliente_dni, items))
     legal = raiz.find(f"{CAC}LegalMonetaryTotal")
-    assert legal.find(f"{CBC}AllowanceTotalAmount").text == "0.00"
+    assert legal.find(f"{CBC}AllowanceTotalAmount") is None
 
 
 # --- líneas ---------------------------------------------------------------
@@ -253,12 +258,7 @@ def test_cifra_unitaria_conserva_minimo_dos_decimales():
 def test_importes_del_documento_siempre_con_dos_decimales(comprobante_factory, cliente_dni):
     raiz = construir_arbol(boleta(comprobante_factory, cliente_dni))
     legal = raiz.find(f"{CAC}LegalMonetaryTotal")
-    for etiqueta in (
-        "LineExtensionAmount",
-        "TaxInclusiveAmount",
-        "AllowanceTotalAmount",
-        "PayableAmount",
-    ):
+    for etiqueta in ("LineExtensionAmount", "TaxInclusiveAmount", "PayableAmount"):
         assert legal.find(CBC + etiqueta).text.split(".")[1] != ""
         assert len(legal.find(CBC + etiqueta).text.split(".")[1]) == 2
 
@@ -340,3 +340,32 @@ def test_la_suma_de_lineas_cuadra_con_los_totales(comprobante_factory, cliente_d
     legal = raiz.find(f"{CAC}LegalMonetaryTotal")
     assert suma_valor == Decimal(legal.find(f"{CBC}LineExtensionAmount").text)
     assert suma_igv == Decimal(raiz.find(f"{CAC}TaxTotal/{CBC}TaxAmount").text)
+
+
+def test_el_descuento_de_linea_declara_su_motivo(comprobante_factory, cliente_dni):
+    """SUNAT (ERROR 3073) exige el código de motivo del catálogo 53.
+
+    '00' es el descuento que sí afecta la base imponible, que es lo que
+    hace MINAT al rebajar el valor de venta.
+    """
+    items = [construir_item(precio_unitario="118.00", descuento="18.00")]
+    cargo = construir_arbol(boleta(comprobante_factory, cliente_dni, items)).find(
+        f"{CAC}InvoiceLine/{CAC}AllowanceCharge"
+    )
+    motivo = cargo.find(f"{CBC}AllowanceChargeReasonCode")
+    assert motivo.text == "00"
+    assert motivo.attrib["listURI"] == cat.URI_CATALOGO_53
+    assert motivo.attrib["listAgencyName"] == cat.AGENCIA_SUNAT
+
+
+def test_orden_dentro_del_descuento_de_linea(comprobante_factory, cliente_dni):
+    """UBL fija la secuencia: indicador, motivo y recién el monto."""
+    items = [construir_item(precio_unitario="118.00", descuento="18.00")]
+    cargo = construir_arbol(boleta(comprobante_factory, cliente_dni, items)).find(
+        f"{CAC}InvoiceLine/{CAC}AllowanceCharge"
+    )
+    assert [hijo.tag.split("}")[1] for hijo in cargo] == [
+        "ChargeIndicator",
+        "AllowanceChargeReasonCode",
+        "Amount",
+    ]

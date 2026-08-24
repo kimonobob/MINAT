@@ -264,13 +264,17 @@ class UBLInvoiceBuilder:
         legal = _cac(raiz, "LegalMonetaryTotal")
         _cbc(legal, "LineExtensionAmount", importe(totales.total_valor_venta), currencyID=moneda)
         _cbc(legal, "TaxInclusiveAmount", importe(totales.total_precio_venta), currencyID=moneda)
-        # cbc:AllowanceTotalAmount es el total de descuentos GLOBALES del
-        # comprobante (cac:AllowanceCharge a nivel documento). Los descuentos
-        # por ítem viajan en cada cac:InvoiceLine/cac:AllowanceCharge y no se
-        # suman aquí: en el ejemplo oficial de la guía, una boleta con 5% de
-        # descuento por línea declara AllowanceTotalAmount en 0.00.
-        # MINAT aún no tiene descuento global, por eso es siempre cero.
-        _cbc(legal, "AllowanceTotalAmount", importe(Decimal("0.00")), currencyID=moneda)
+        # cbc:AllowanceTotalAmount NO se emite.
+        #
+        # Suma únicamente los descuentos que no afectan la base imponible:
+        # los de línea con motivo '01' y los globales con motivo '03'. MINAT
+        # solo produce descuentos '00' (sí afectan la base), así que el total
+        # sería siempre cero, y la regla ERROR 2065 de SUNAT exige que este
+        # importe sea "distinto de cero". El tag es opcional (0..1), de modo
+        # que omitirlo es lo correcto.
+        #
+        # El ejemplo de la guía de 2017 lo declara en 0.00; las reglas de
+        # validación vigentes (30.07.2026) lo rechazarían.
         _cbc(legal, "PayableAmount", importe(totales.importe_total), currencyID=moneda)
 
     def _linea(self, raiz: ET.Element, orden: int, item: ItemCalculado, moneda: str) -> None:
@@ -306,6 +310,14 @@ class UBLInvoiceBuilder:
         if item.descuento_valor_venta > 0:
             cargo = _cac(linea, "AllowanceCharge")
             _cbc(cargo, "ChargeIndicator", "false")
+            _cbc(
+                cargo,
+                "AllowanceChargeReasonCode",
+                cat.DESCUENTO_AFECTA_BASE,
+                listAgencyName=cat.AGENCIA_SUNAT,
+                listName=cat.LISTA_CARGO_DESCUENTO,
+                listURI=cat.URI_CATALOGO_53,
+            )
             _cbc(cargo, "Amount", importe(item.descuento_valor_venta), currencyID=moneda)
 
         tributo = cat.TRIBUTO_POR_AFECTACION[item.afectacion_igv]
