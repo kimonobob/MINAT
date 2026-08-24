@@ -1,0 +1,3 @@
+# Herramientas de desarrollo (no necesarias en producción)
+-r requirements.txt
+ruff>=0.6.0

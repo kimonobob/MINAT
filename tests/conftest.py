@@ -8,7 +8,6 @@ from app.tributacion.domain.empresa import EmpresaEmisora, Establecimiento
 from app.tributacion.domain.enums import (
     Moneda,
     TipoAfectacionIGV,
-    TipoComprobante,
     TipoDocumentoIdentidad,
     UnidadMedida,
 )

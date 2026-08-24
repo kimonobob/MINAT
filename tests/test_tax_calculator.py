@@ -58,11 +58,7 @@ def test_4_exonerado_igv_cero_acumula_exonerado(comprobante_factory, cliente_dni
             TipoComprobante.BOLETA,
             "B001",
             cliente_dni,
-            [
-                construir_item(
-                    precio_unitario="50.00", afectacion_igv=TipoAfectacionIGV.EXONERADO
-                )
-            ],
+            [construir_item(precio_unitario="50.00", afectacion_igv=TipoAfectacionIGV.EXONERADO)],
         )
     )
     assert resultado.totales.total_igv == Decimal("0.00")
@@ -76,11 +72,7 @@ def test_5_inafecto_igv_cero_acumula_inafecto(comprobante_factory, cliente_dni):
             TipoComprobante.BOLETA,
             "B001",
             cliente_dni,
-            [
-                construir_item(
-                    precio_unitario="25.00", afectacion_igv=TipoAfectacionIGV.INAFECTO
-                )
-            ],
+            [construir_item(precio_unitario="25.00", afectacion_igv=TipoAfectacionIGV.INAFECTO)],
         )
     )
     assert resultado.totales.total_igv == Decimal("0.00")
@@ -145,11 +137,7 @@ def test_exportacion_reconocida_sin_igv(comprobante_factory, cliente_ruc):
         TipoComprobante.FACTURA,
         "F001",
         cliente_ruc,
-        [
-            construir_item(
-                precio_unitario="100.00", afectacion_igv=TipoAfectacionIGV.EXPORTACION
-            )
-        ],
+        [construir_item(precio_unitario="100.00", afectacion_igv=TipoAfectacionIGV.EXPORTACION)],
     ).model_copy(update={"moneda": Moneda.USD})
     resultado = TaxCalculator().calcular(comprobante)
     assert resultado.totales.total_igv == Decimal("0.00")
@@ -170,9 +158,7 @@ def test_tasa_igv_configurable_10_50(comprobante_factory, cliente_dni):
     assert item.igv == Decimal("10.50")
 
 
-def test_valor_unitario_sin_igv_se_deriva_del_precio_con_igv(
-    comprobante_factory, cliente_dni
-):
+def test_valor_unitario_sin_igv_se_deriva_del_precio_con_igv(comprobante_factory, cliente_dni):
     """cbc:PriceAmount necesita el valor unitario SIN impuestos."""
     resultado = TaxCalculator().calcular(
         comprobante_factory(
@@ -188,9 +174,7 @@ def test_valor_unitario_sin_igv_se_deriva_del_precio_con_igv(
     assert item.valor_venta == Decimal("300.00")
 
 
-def test_valor_unitario_conserva_decimales_en_precio_no_exacto(
-    comprobante_factory, cliente_dni
-):
+def test_valor_unitario_conserva_decimales_en_precio_no_exacto(comprobante_factory, cliente_dni):
     """30.00 / 1.18 no es exacto: el valor unitario no debe truncarse a 2 decimales."""
     resultado = TaxCalculator().calcular(
         comprobante_factory(
@@ -259,9 +243,7 @@ def test_descuento_exonerado_no_genera_parte_igv(comprobante_factory, cliente_dn
     assert item.descuento_igv == Decimal("0.00")
 
 
-def test_totales_de_descuento_conviven_bruto_y_valor_venta(
-    comprobante_factory, cliente_dni
-):
+def test_totales_de_descuento_conviven_bruto_y_valor_venta(comprobante_factory, cliente_dni):
     resultado = TaxCalculator().calcular(
         comprobante_factory(
             TipoComprobante.BOLETA,
@@ -285,9 +267,11 @@ def test_totales_ubl_cuadran_entre_si(comprobante_factory, cliente_dni):
             afectacion_igv=TipoAfectacionIGV.EXONERADO,
         ),
     ]
-    totales = TaxCalculator().calcular(
-        comprobante_factory(TipoComprobante.BOLETA, "B001", cliente_dni, items)
-    ).totales
+    totales = (
+        TaxCalculator()
+        .calcular(comprobante_factory(TipoComprobante.BOLETA, "B001", cliente_dni, items))
+        .totales
+    )
     assert totales.total_valor_venta + totales.total_igv == totales.total_precio_venta
     assert totales.total_precio_venta == totales.importe_total
     assert totales.importe_total == Decimal("168.00")
@@ -296,8 +280,6 @@ def test_totales_ubl_cuadran_entre_si(comprobante_factory, cliente_dni):
 def test_total_gratuito_permanece_en_cero(comprobante_factory, cliente_dni):
     """Reservado: las operaciones gratuitas llegan en un hito posterior."""
     resultado = TaxCalculator().calcular(
-        comprobante_factory(
-            TipoComprobante.BOLETA, "B001", cliente_dni, [construir_item()]
-        )
+        comprobante_factory(TipoComprobante.BOLETA, "B001", cliente_dni, [construir_item()])
     )
     assert resultado.totales.total_gratuito == Decimal("0.00")

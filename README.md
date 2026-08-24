@@ -58,6 +58,11 @@ python run.py
 
 # 5. Tests
 pytest
+
+# 6. Calidad de codigo
+pip install -r requirements-dev.txt
+ruff check .
+ruff format .
 ```
 
 ## Documentación interactiva (Swagger)
@@ -178,6 +183,29 @@ Nombre de archivo SUNAT: `RUC-TipoDocumento-Serie-Correlativo.xml`, por ejemplo
   tiene descuento global.
 - **`cbc:TaxableAmount` a nivel de línea**, presente en el ejemplo de la sección 40 de
   la guía aunque el ejemplo resumido del anexo lo omita.
+
+### Reglas de entrada
+
+- **Longitudes SUNAT verificadas.** Razón social y nombres comerciales `an..100`,
+  descripción del ítem `an..250`, código de producto `an..30`, código de producto
+  SUNAT `n8`. Exceder cualquiera de ellas devuelve 422 en vez de generar un XML que
+  el XSD de SUNAT rechazaría.
+- **Campos desconocidos se rechazan** (`extra="forbid"` en todos los modelos de
+  entrada). Enviar `descuentos` en lugar de `descuento` aplicaría cero rebaja sin
+  avisar; ahora falla. Por lo mismo, un `totales` enviado desde el frontend ya no se
+  ignora en silencio: se rechaza.
+- **Forma de pago.** `cac:PaymentTerms` con `Contado`, obligatorio en facturas desde
+  el 01/09/2021 (RS 193-2020/SUNAT). La guía XML de 2017 es anterior a esa norma y no
+  lo documenta. La boleta no está alcanzada, así que no lo emite. El crédito exige
+  declarar saldo y cuotas: se implementará cuando exista el caso de uso.
+
+### Coherencia de línea: un céntimo, acotado
+
+Con descuento sobre un ítem gravado, MINAT prioriza que **caja cuadre exacto**
+(`valor_venta + igv == importe_final` siempre). El costo es que
+`valor_unitario × cantidad − descuento` puede diferir en un céntimo de
+`LineExtensionAmount`. Hay un test que acota esa diferencia a `≤ 0.01` sobre varios
+casos límite: si alguna vez creciera, se detecta aquí y no en el validador de SUNAT.
 
 ### Pendiente de verificar antes de producción
 

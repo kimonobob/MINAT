@@ -55,7 +55,7 @@ def test_el_orden_de_los_elementos_sigue_la_guia(comprobante_factory, cliente_dn
     """UBL es sensible al orden: un elemento fuera de secuencia invalida el XSD."""
     raiz = construir_arbol(boleta(comprobante_factory, cliente_dni))
     hijos = [hijo.tag.split("}")[1] for hijo in raiz]
-    assert hijos == ORDEN_OFICIAL + ["InvoiceLine"]
+    assert hijos == [*ORDEN_OFICIAL, "InvoiceLine"]
 
 
 def test_declara_los_namespaces_del_ejemplo_oficial(comprobante_factory, cliente_dni):
@@ -96,17 +96,13 @@ def test_numeracion_y_nombre_de_archivo(comprobante_factory, cliente_dni):
     assert nombre_archivo(calculado) == "20123456789-03-B001-00000001.xml"
 
 
-def test_tipo_de_documento_boleta_y_factura(
-    comprobante_factory, cliente_dni, cliente_ruc
-):
+def test_tipo_de_documento_boleta_y_factura(comprobante_factory, cliente_dni, cliente_ruc):
     raiz = construir_arbol(boleta(comprobante_factory, cliente_dni))
     tipo = raiz.find(f"{CBC}InvoiceTypeCode")
     assert tipo.text == "03"
     assert tipo.attrib["listURI"] == cat.URI_CATALOGO_01
 
-    factura = comprobante_factory(
-        TipoComprobante.FACTURA, "F001", cliente_ruc, [construir_item()]
-    )
+    factura = comprobante_factory(TipoComprobante.FACTURA, "F001", cliente_ruc, [construir_item()])
     assert construir_arbol(factura).find(f"{CBC}InvoiceTypeCode").text == "01"
 
 
@@ -161,9 +157,7 @@ def test_un_taxsubtotal_por_tributo_presente(comprobante_factory, cliente_dni):
     raiz = construir_arbol(boleta(comprobante_factory, cliente_dni, items))
     subtotales = raiz.findall(f"{CAC}TaxTotal/{CAC}TaxSubtotal")
     leidos = {
-        s.find(f"{CAC}TaxCategory/{CAC}TaxScheme/{CBC}ID").text: s.find(
-            f"{CBC}TaxableAmount"
-        ).text
+        s.find(f"{CAC}TaxCategory/{CAC}TaxScheme/{CBC}ID").text: s.find(f"{CBC}TaxableAmount").text
         for s in subtotales
     }
     assert leidos == {"1000": "100.00", "9997": "15.00"}
@@ -174,9 +168,7 @@ def test_no_emite_taxsubtotal_de_tributos_sin_base(comprobante_factory, cliente_
     assert len(raiz.findall(f"{CAC}TaxTotal/{CAC}TaxSubtotal")) == 1
 
 
-def test_descuento_por_item_no_entra_en_allowancetotalamount(
-    comprobante_factory, cliente_dni
-):
+def test_descuento_por_item_no_entra_en_allowancetotalamount(comprobante_factory, cliente_dni):
     """AllowanceTotalAmount es solo para descuentos GLOBALES del comprobante."""
     items = [construir_item(precio_unitario="118.00", descuento="18.00")]
     raiz = construir_arbol(boleta(comprobante_factory, cliente_dni, items))
@@ -202,13 +194,9 @@ def test_la_linea_lleva_precio_con_igv_y_valor_sin_igv(comprobante_factory, clie
     assert linea.find(f"{CAC}Price/{CBC}PriceAmount").text == "100.00"
 
 
-def test_afectacion_igv_del_item_va_en_taxexemptionreasoncode(
-    comprobante_factory, cliente_dni
-):
+def test_afectacion_igv_del_item_va_en_taxexemptionreasoncode(comprobante_factory, cliente_dni):
     raiz = construir_arbol(boleta(comprobante_factory, cliente_dni))
-    categoria = raiz.find(
-        f"{CAC}InvoiceLine/{CAC}TaxTotal/{CAC}TaxSubtotal/{CAC}TaxCategory"
-    )
+    categoria = raiz.find(f"{CAC}InvoiceLine/{CAC}TaxTotal/{CAC}TaxSubtotal/{CAC}TaxCategory")
     assert categoria.find(f"{CBC}ID").text == "S"
     assert categoria.find(f"{CBC}Percent").text == "18.00"
     razon = categoria.find(f"{CBC}TaxExemptionReasonCode")
@@ -228,9 +216,7 @@ def test_item_con_descuento_emite_allowancecharge(comprobante_factory, cliente_d
 
 
 def test_item_sin_descuento_no_emite_allowancecharge(comprobante_factory, cliente_dni):
-    linea = construir_arbol(boleta(comprobante_factory, cliente_dni)).find(
-        f"{CAC}InvoiceLine"
-    )
+    linea = construir_arbol(boleta(comprobante_factory, cliente_dni)).find(f"{CAC}InvoiceLine")
     assert linea.find(f"{CAC}AllowanceCharge") is None
 
 
@@ -242,9 +228,9 @@ def test_codigo_sunat_opcional_en_la_linea(comprobante_factory, cliente_dni):
 
     item = construir_item()
     item.codigo_sunat = "50191500"
-    con_codigo = construir_arbol(
-        boleta(comprobante_factory, cliente_dni, [item])
-    ).find(f"{CAC}InvoiceLine/{CAC}Item/{CAC}CommodityClassification/{CBC}ItemClassificationCode")
+    con_codigo = construir_arbol(boleta(comprobante_factory, cliente_dni, [item])).find(
+        f"{CAC}InvoiceLine/{CAC}Item/{CAC}CommodityClassification/{CBC}ItemClassificationCode"
+    )
     assert con_codigo.text == "50191500"
 
 
@@ -264,9 +250,7 @@ def test_cifra_unitaria_conserva_minimo_dos_decimales():
     assert cifra_unitaria(Decimal("25.4237288136")) == "25.4237288136"
 
 
-def test_importes_del_documento_siempre_con_dos_decimales(
-    comprobante_factory, cliente_dni
-):
+def test_importes_del_documento_siempre_con_dos_decimales(comprobante_factory, cliente_dni):
     raiz = construir_arbol(boleta(comprobante_factory, cliente_dni))
     legal = raiz.find(f"{CAC}LegalMonetaryTotal")
     for etiqueta in (
@@ -277,3 +261,82 @@ def test_importes_del_documento_siempre_con_dos_decimales(
     ):
         assert legal.find(CBC + etiqueta).text.split(".")[1] != ""
         assert len(legal.find(CBC + etiqueta).text.split(".")[1]) == 2
+
+
+# --- forma de pago (RS 193-2020) ------------------------------------------
+
+
+def test_factura_declara_forma_de_pago(comprobante_factory, cliente_ruc):
+    """Obligatoria en facturas desde el 01/09/2021 (RS 193-2020/SUNAT)."""
+    factura = comprobante_factory(TipoComprobante.FACTURA, "F001", cliente_ruc, [construir_item()])
+    raiz = construir_arbol(factura)
+    condiciones = raiz.find(f"{CAC}PaymentTerms")
+    assert condiciones.find(f"{CBC}ID").text == "FormaPago"
+    assert condiciones.find(f"{CBC}PaymentMeansID").text == "Contado"
+
+
+def test_forma_de_pago_va_justo_despues_del_adquirente(comprobante_factory, cliente_ruc):
+    factura = comprobante_factory(TipoComprobante.FACTURA, "F001", cliente_ruc, [construir_item()])
+    hijos = [hijo.tag.split("}")[1] for hijo in construir_arbol(factura)]
+    assert hijos.index("PaymentTerms") == hijos.index("AccountingCustomerParty") + 1
+    assert hijos.index("PaymentTerms") < hijos.index("TaxTotal")
+
+
+def test_boleta_no_declara_forma_de_pago(comprobante_factory, cliente_dni):
+    """La RS 193-2020 alcanza a la factura, no a la boleta."""
+    raiz = construir_arbol(boleta(comprobante_factory, cliente_dni))
+    assert raiz.find(f"{CAC}PaymentTerms") is None
+
+
+# --- coherencia de línea ---------------------------------------------------
+
+
+def test_la_diferencia_de_redondeo_por_linea_nunca_supera_un_centimo(
+    comprobante_factory, cliente_dni
+):
+    """MINAT prioriza que caja cuadre exacto; el costo es 1 céntimo por línea.
+
+    Este test acota ese costo: si alguna vez creciera, el XML dejaría de
+    cuadrar contra la validación de línea de SUNAT y hay que enterarse aquí.
+    """
+    casos = [
+        ("30.00", "2", "6.00"),
+        ("118.00", "1", "18.00"),
+        ("10.00", "3", "1.00"),
+        ("33.33", "7", "5.55"),
+        ("0.10", "999", "9.99"),
+    ]
+    for precio, cantidad, descuento in casos:
+        items = [construir_item(precio_unitario=precio, cantidad=cantidad, descuento=descuento)]
+        linea = construir_arbol(boleta(comprobante_factory, cliente_dni, items)).find(
+            f"{CAC}InvoiceLine"
+        )
+        valor_venta = Decimal(linea.find(f"{CBC}LineExtensionAmount").text)
+        unitario = Decimal(linea.find(f"{CAC}Price/{CBC}PriceAmount").text)
+        rebaja = linea.find(f"{CAC}AllowanceCharge/{CBC}Amount")
+        reconstruido = unitario * Decimal(cantidad) - Decimal(
+            rebaja.text if rebaja is not None else "0"
+        )
+        assert abs(reconstruido - valor_venta) <= Decimal("0.01"), (
+            f"precio {precio} x{cantidad} desc {descuento}: {reconstruido} vs {valor_venta}"
+        )
+
+
+def test_la_suma_de_lineas_cuadra_con_los_totales(comprobante_factory, cliente_dni):
+    items = [
+        construir_item(precio_unitario="30.00", cantidad="2"),
+        construir_item(codigo="P002", precio_unitario="15.00", descuento="3.00"),
+        construir_item(
+            codigo="P003",
+            precio_unitario="8.00",
+            cantidad="3",
+            afectacion_igv=TipoAfectacionIGV.EXONERADO,
+        ),
+    ]
+    raiz = construir_arbol(boleta(comprobante_factory, cliente_dni, items))
+    lineas = raiz.findall(f"{CAC}InvoiceLine")
+    suma_valor = sum(Decimal(linea.find(f"{CBC}LineExtensionAmount").text) for linea in lineas)
+    suma_igv = sum(Decimal(linea.find(f"{CAC}TaxTotal/{CBC}TaxAmount").text) for linea in lineas)
+    legal = raiz.find(f"{CAC}LegalMonetaryTotal")
+    assert suma_valor == Decimal(legal.find(f"{CBC}LineExtensionAmount").text)
+    assert suma_igv == Decimal(raiz.find(f"{CAC}TaxTotal/{CBC}TaxAmount").text)

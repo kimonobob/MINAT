@@ -1,5 +1,3 @@
-from decimal import Decimal
-
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -69,12 +67,26 @@ def test_endpoint_serializa_decimal_como_string():
     assert isinstance(data["items"][0]["igv"], str)
 
 
-def test_totales_enviados_son_ignorados():
+def test_totales_enviados_son_rechazados():
+    """MINAT nunca acepta totales del exterior: los recalcula siempre.
+
+    Antes se ignoraban en silencio; ahora se rechazan, que es la garantía
+    más fuerte de la misma regla.
+    """
     payload = payload_base()
     payload["totales"] = {"importe_total": "9999.99", "total_igv": "1.00"}
     response = client.post("/api/v1/tributacion/calcular", json=payload)
-    assert response.status_code == 200
-    assert response.json()["totales"]["importe_total"] == "118.00"
+    assert response.status_code == 422
+    assert "totales" in response.text
+
+
+def test_campo_mal_escrito_no_pasa_en_silencio():
+    """'descuentos' en vez de 'descuento' aplicaría cero rebaja sin avisar."""
+    payload = payload_base()
+    payload["items"][0]["descuentos"] = "5.00"
+    response = client.post("/api/v1/tributacion/calcular", json=payload)
+    assert response.status_code == 422
+    assert "descuentos" in response.text
 
 
 def test_endpoint_serie_incorrecta_responde_422():

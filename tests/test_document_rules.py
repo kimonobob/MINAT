@@ -4,7 +4,7 @@ from pydantic import ValidationError
 from app.tributacion.domain.comprobante import Comprobante
 from app.tributacion.domain.enums import TipoComprobante, TipoDocumentoIdentidad
 from app.tributacion.services.document_validator import DocumentValidator
-from tests.conftest import DNI_FICTICIO, RUC_FICTICIO, construir_cliente, construir_item
+from tests.conftest import DNI_FICTICIO, construir_cliente, construir_item
 
 
 def test_factura_con_serie_boleta_falla(comprobante_factory, cliente_ruc):
@@ -83,9 +83,7 @@ def test_correlativo_supera_ocho_digitos_falla(empresa, establecimiento, cliente
         )
 
 
-def test_correlativo_maximo_de_ocho_digitos_es_valido(
-    empresa, establecimiento, cliente_dni
-):
+def test_correlativo_maximo_de_ocho_digitos_es_valido(empresa, establecimiento, cliente_dni):
     comprobante = Comprobante(
         tipo=TipoComprobante.BOLETA,
         serie="B001",

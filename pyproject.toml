@@ -1,0 +1,39 @@
+[project]
+name = "minat"
+version = "0.3.0"
+description = "MINAT - Motor Integrado de Negocios y Automatización Tributaria"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "F",    # pyflakes
+    "I",    # isort: orden de imports
+    "B",    # bugbear: trampas comunes
+    "UP",   # pyupgrade
+    "SIM",  # simplificaciones
+    "RUF",  # reglas propias de ruff
+]
+ignore = [
+    # El dominio tributario se documenta en español; ruff no debe opinar
+    # sobre acentos ni caracteres ambiguos en docstrings y mensajes.
+    "RUF001",
+    "RUF002",
+    "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Los tests importan fixtures y modelos dentro de la función a propósito,
+# para mantener cada caso legible por sí solo.
+"tests/*" = ["E501"]
+
+[tool.ruff.format]
+quote-style = "double"

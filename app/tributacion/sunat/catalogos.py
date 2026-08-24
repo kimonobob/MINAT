@@ -20,9 +20,7 @@ NS_DS = "http://www.w3.org/2000/09/xmldsig#"
 NS_DECORATIVOS = {
     "xmlns:ccts": "urn:un:unece:uncefact:documentation:2",
     "xmlns:qdt": "urn:oasis:names:specification:ubl:schema:xsd:QualifiedDatatypes-2",
-    "xmlns:udt": (
-        "urn:un:unece:uncefact:data:specification:UnqualifiedDataTypesSchemaModule:2"
-    ),
+    "xmlns:udt": ("urn:un:unece:uncefact:data:specification:UnqualifiedDataTypesSchemaModule:2"),
     "xmlns:xsi": "http://www.w3.org/2001/XMLSchema-instance",
 }
 
@@ -75,11 +73,9 @@ VALOR_REFERENCIAL_GRATUITO = "02"  # reservado: operaciones no onerosas
 class TributoUBL:
     """Datos del tributo que exige cac:TaxCategory para una afectación."""
 
-    __slots__ = ("categoria", "codigo", "nombre", "codigo_internacional")
+    __slots__ = ("categoria", "codigo", "codigo_internacional", "nombre")
 
-    def __init__(
-        self, categoria: str, codigo: str, nombre: str, codigo_internacional: str
-    ) -> None:
+    def __init__(self, categoria: str, codigo: str, nombre: str, codigo_internacional: str) -> None:
         self.categoria = categoria
         self.codigo = codigo
         self.nombre = nombre

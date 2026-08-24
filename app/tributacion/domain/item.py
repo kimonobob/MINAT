@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.tributacion.domain.enums import TipoAfectacionIGV, UnidadMedida
 from app.tributacion.domain.money import CERO, ImporteDecimal
@@ -15,8 +15,14 @@ class ComprobanteItem(BaseModel):
     tasas especiales: es configuración administrativa del contribuyente).
     """
 
-    codigo: str = Field(min_length=1)
-    descripcion: str = Field(min_length=1)
+    # Un campo desconocido es casi siempre un error del emisor (nombre mal
+    # escrito, dato que se cree aplicado y se ignora). En software de dinero
+    # eso debe fallar, no pasar en silencio.
+    model_config = ConfigDict(extra="forbid")
+
+    # SUNAT: cbc:ID del ítem es an..30 y cbc:Description an..250.
+    codigo: str = Field(min_length=1, max_length=30)
+    descripcion: str = Field(min_length=1, max_length=250)
     unidad_medida: UnidadMedida
     cantidad: ImporteDecimal = Field(gt=0)
     precio_unitario: ImporteDecimal = Field(gt=0)
@@ -24,7 +30,7 @@ class ComprobanteItem(BaseModel):
     tasa_igv: ImporteDecimal = Field(default=Decimal("18.00"), gt=0, le=100)
     descuento: ImporteDecimal = Field(default=CERO, ge=0)
     # Código de producto SUNAT/UNSPSC (cac:CommodityClassification). Opcional.
-    codigo_sunat: str | None = None
+    codigo_sunat: str | None = Field(default=None, pattern=r"^\d{8}$")
 
     @property
     def importe_bruto(self) -> Decimal:

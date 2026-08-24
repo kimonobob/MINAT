@@ -1,5 +1,6 @@
 """Leyenda 1000 (catálogo 52): el importe total escrito en palabras."""
 
+import re
 from decimal import Decimal
 
 import pytest
@@ -62,7 +63,7 @@ def test_leyenda_de_un_comprobante_real_cabe_en_an_100():
 
 def test_leyenda_demasiado_larga_falla_en_minat_y_no_en_sunat():
     """Mejor un error claro aquí que un rechazo críptico del validador SUNAT."""
-    with pytest.raises(ValueError, match="an..100"):
+    with pytest.raises(ValueError, match=re.escape("an..100")):
         monto_en_letras(Decimal("999999999.99"), Moneda.USD)
 
 

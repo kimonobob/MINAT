@@ -55,7 +55,7 @@ def _rechazar_float(valor: object) -> object:
     """
     if isinstance(valor, float):
         raise ValueError(
-            "Los importes deben enviarse como texto (\"30.00\") o entero, nunca "
+            'Los importes deben enviarse como texto ("30.00") o entero, nunca '
             "como decimal JSON: el punto flotante introduce errores de redondeo"
         )
     return valor

@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.tributacion.domain.documentos import validar_documento_identidad
 from app.tributacion.domain.enums import TipoDocumentoIdentidad
@@ -11,9 +11,15 @@ class Cliente(BaseModel):
     DNI exige 8 dígitos y RUC exige 11 dígitos numéricos.
     """
 
+    # Un campo desconocido es casi siempre un error del emisor (nombre mal
+    # escrito, dato que se cree aplicado y se ignora). En software de dinero
+    # eso debe fallar, no pasar en silencio.
+    model_config = ConfigDict(extra="forbid")
+
     tipo_documento: TipoDocumentoIdentidad
     numero_documento: str
-    nombre_razon_social: str = Field(min_length=1)
+    # SUNAT: cbc:RegistrationName es an..100.
+    nombre_razon_social: str = Field(min_length=1, max_length=100)
     direccion: str | None = None
     email: str | None = None
 

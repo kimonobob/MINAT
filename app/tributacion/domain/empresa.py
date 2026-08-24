@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.tributacion.domain.documentos import validar_documento_identidad
 from app.tributacion.domain.enums import TipoDocumentoIdentidad
@@ -13,9 +13,15 @@ def validar_ubigeo(valor: str) -> str:
 class EmpresaEmisora(BaseModel):
     """Contribuyente emisor de comprobantes."""
 
+    # Un campo desconocido es casi siempre un error del emisor (nombre mal
+    # escrito, dato que se cree aplicado y se ignora). En software de dinero
+    # eso debe fallar, no pasar en silencio.
+    model_config = ConfigDict(extra="forbid")
+
     ruc: str
-    razon_social: str = Field(min_length=1)
-    nombre_comercial: str | None = None
+    # SUNAT: cbc:RegistrationName y cbc:Name son an..100.
+    razon_social: str = Field(min_length=1, max_length=100)
+    nombre_comercial: str | None = Field(default=None, max_length=100)
     direccion: str = Field(min_length=1)
     ubigeo: str
     departamento: str = Field(min_length=1)
@@ -36,6 +42,11 @@ class EmpresaEmisora(BaseModel):
 
 class Establecimiento(BaseModel):
     """Local o sucursal del emisor (una empresa puede tener N establecimientos)."""
+
+    # Un campo desconocido es casi siempre un error del emisor (nombre mal
+    # escrito, dato que se cree aplicado y se ignora). En software de dinero
+    # eso debe fallar, no pasar en silencio.
+    model_config = ConfigDict(extra="forbid")
 
     codigo: str = Field(min_length=1)
     nombre: str = Field(min_length=1)

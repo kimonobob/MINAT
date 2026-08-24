@@ -13,6 +13,8 @@ from decimal import Decimal
 from app.tributacion.domain.enums import Moneda
 from app.tributacion.domain.money import money
 
+# fmt: off
+# Las tablas se leen mejor agrupadas que con un elemento por línea.
 _UNIDADES = (
     "", "UNO", "DOS", "TRES", "CUATRO", "CINCO", "SEIS", "SIETE", "OCHO", "NUEVE",
     "DIEZ", "ONCE", "DOCE", "TRECE", "CATORCE", "QUINCE", "DIECISEIS",
@@ -28,6 +30,7 @@ _CENTENAS = (
     "", "CIENTO", "DOSCIENTOS", "TRESCIENTOS", "CUATROCIENTOS", "QUINIENTOS",
     "SEISCIENTOS", "SETECIENTOS", "OCHOCIENTOS", "NOVECIENTOS",
 )
+# fmt: on
 
 NOMBRE_MONEDA = {
     Moneda.PEN: "SOLES",
@@ -108,9 +111,7 @@ def monto_en_letras(importe: Decimal, moneda: Moneda) -> str:
         raise ValueError("El monto en letras no admite negativos")
     entero = int(redondeado)
     centimos = int((redondeado - entero) * 100)
-    leyenda = (
-        f"SON {entero_en_letras(entero)} CON {centimos:02d}/100 {NOMBRE_MONEDA[moneda]}"
-    )
+    leyenda = f"SON {entero_en_letras(entero)} CON {centimos:02d}/100 {NOMBRE_MONEDA[moneda]}"
     if len(leyenda) > LARGO_MAXIMO_LEYENDA:
         raise ValueError(
             f"La leyenda del monto en letras ocupa {len(leyenda)} caracteres y SUNAT "

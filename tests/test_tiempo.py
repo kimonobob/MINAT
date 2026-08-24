@@ -19,11 +19,9 @@ def test_fecha_y_hora_provienen_de_la_misma_marca_peruana():
     assert hora_emision_peru().microsecond == 0
 
 
-def test_comprobante_sin_fecha_explicita_usa_hora_peruana(
-    empresa, establecimiento, cliente_dni
-):
-    from tests.conftest import construir_item
+def test_comprobante_sin_fecha_explicita_usa_hora_peruana(empresa, establecimiento, cliente_dni):
     from app.tributacion.domain.enums import TipoComprobante
+    from tests.conftest import construir_item
 
     comprobante = Comprobante(
         tipo=TipoComprobante.BOLETA,

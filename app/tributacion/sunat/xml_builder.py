@@ -12,7 +12,7 @@ from decimal import Decimal
 from xml.etree import ElementTree as ET
 
 from app.tributacion.domain.comprobante import ComprobanteCalculado
-from app.tributacion.domain.enums import TipoAfectacionIGV
+from app.tributacion.domain.enums import TipoAfectacionIGV, TipoComprobante
 from app.tributacion.domain.item import ItemCalculado
 from app.tributacion.sunat import catalogos as cat
 from app.tributacion.sunat.numero_letras import monto_en_letras
@@ -133,6 +133,7 @@ class UBLInvoiceBuilder:
         self._firma(raiz, calculado)
         self._emisor(raiz, calculado)
         self._adquirente(raiz, calculado)
+        self._forma_pago(raiz, calculado)
         self._impuestos_documento(raiz, calculado, moneda)
         self._totales(raiz, calculado, moneda)
         for orden, item in enumerate(calculado.items, start=1):
@@ -201,6 +202,21 @@ class UBLInvoiceBuilder:
         tributo = _cac(esquema, "TaxScheme")
         _cbc(tributo, "ID", "-")
 
+    def _forma_pago(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
+        """cac:PaymentTerms, obligatorio en facturas desde el 01/09/2021.
+
+        Lo exige la RS 193-2020/SUNAT. La guía XML de 2017 es anterior a esa
+        obligación y por eso no lo documenta. Va después de
+        cac:AccountingCustomerParty y antes de cac:TaxTotal.
+
+        La boleta no está alcanzada por esa resolución, así que no se emite.
+        """
+        if calculado.comprobante.tipo != TipoComprobante.FACTURA:
+            return
+        condiciones = _cac(raiz, "PaymentTerms")
+        _cbc(condiciones, "ID", "FormaPago")
+        _cbc(condiciones, "PaymentMeansID", calculado.comprobante.forma_pago.value)
+
     def _impuestos_documento(
         self, raiz: ET.Element, calculado: ComprobanteCalculado, moneda: str
     ) -> None:
@@ -214,9 +230,7 @@ class UBLInvoiceBuilder:
                 continue
             tributo = cat.TRIBUTO_POR_AFECTACION[afectacion]
             impuesto = (
-                totales.total_igv
-                if afectacion == TipoAfectacionIGV.GRAVADO
-                else Decimal("0.00")
+                totales.total_igv if afectacion == TipoAfectacionIGV.GRAVADO else Decimal("0.00")
             )
             subtotal = _cac(total, "TaxSubtotal")
             _cbc(subtotal, "TaxableAmount", importe(base), currencyID=moneda)
@@ -245,17 +259,11 @@ class UBLInvoiceBuilder:
         _cbc(esquema, "Name", tributo.nombre)
         _cbc(esquema, "TaxTypeCode", tributo.codigo_internacional)
 
-    def _totales(
-        self, raiz: ET.Element, calculado: ComprobanteCalculado, moneda: str
-    ) -> None:
+    def _totales(self, raiz: ET.Element, calculado: ComprobanteCalculado, moneda: str) -> None:
         totales = calculado.totales
         legal = _cac(raiz, "LegalMonetaryTotal")
-        _cbc(
-            legal, "LineExtensionAmount", importe(totales.total_valor_venta), currencyID=moneda
-        )
-        _cbc(
-            legal, "TaxInclusiveAmount", importe(totales.total_precio_venta), currencyID=moneda
-        )
+        _cbc(legal, "LineExtensionAmount", importe(totales.total_valor_venta), currencyID=moneda)
+        _cbc(legal, "TaxInclusiveAmount", importe(totales.total_precio_venta), currencyID=moneda)
         # cbc:AllowanceTotalAmount es el total de descuentos GLOBALES del
         # comprobante (cac:AllowanceCharge a nivel documento). Los descuentos
         # por ítem viajan en cada cac:InvoiceLine/cac:AllowanceCharge y no se
@@ -265,9 +273,7 @@ class UBLInvoiceBuilder:
         _cbc(legal, "AllowanceTotalAmount", importe(Decimal("0.00")), currencyID=moneda)
         _cbc(legal, "PayableAmount", importe(totales.importe_total), currencyID=moneda)
 
-    def _linea(
-        self, raiz: ET.Element, orden: int, item: ItemCalculado, moneda: str
-    ) -> None:
+    def _linea(self, raiz: ET.Element, orden: int, item: ItemCalculado, moneda: str) -> None:
         linea = _cac(raiz, "InvoiceLine")
         _cbc(linea, "ID", str(orden))
         _cbc(
@@ -356,11 +362,11 @@ def generar_xml(calculado: ComprobanteCalculado) -> str:
 
 
 __all__ = [
+    "ID_FIRMA",
     "UBLInvoiceBuilder",
+    "cifra_unitaria",
     "generar_xml",
+    "importe",
     "nombre_archivo",
     "numeracion",
-    "importe",
-    "cifra_unitaria",
-    "ID_FIRMA",
 ]

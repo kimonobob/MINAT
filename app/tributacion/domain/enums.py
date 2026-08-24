@@ -61,3 +61,16 @@ class TipoOperacion(str, Enum):
     """
 
     VENTA_INTERNA = "0101"
+
+
+class FormaPago(str, Enum):
+    """Forma de pago de la factura (cac:PaymentTerms).
+
+    Obligatoria en facturas desde el 01/09/2021 (RS 193-2020/SUNAT).
+
+    Solo se implementa CONTADO. El crédito exige además declarar el saldo
+    pendiente y una cuota por fecha de vencimiento, que MINAT todavía no
+    modela; se agregará cuando exista el caso de uso real.
+    """
+
+    CONTADO = "Contado"
