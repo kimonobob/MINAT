@@ -1,0 +1,52 @@
+from enum import Enum
+
+
+class TipoComprobante(str, Enum):
+    """Catálogo 01 SUNAT: tipos de comprobante (subconjunto inicial).
+
+    Preparado para incorporar posteriormente nota de crédito (07),
+    nota de débito (08) y otros códigos del catálogo.
+    """
+
+    FACTURA = "01"
+    BOLETA = "03"
+
+
+class Moneda(str, Enum):
+    """Códigos ISO 4217 soportados inicialmente."""
+
+    PEN = "PEN"
+    USD = "USD"
+
+
+class TipoDocumentoIdentidad(str, Enum):
+    """Catálogo 06 SUNAT: tipos de documento de identidad (subconjunto inicial)."""
+
+    NO_DOMICILIADO_SIN_RUC = "0"
+    DNI = "1"
+    CARNET_EXTRANJERIA = "4"
+    RUC = "6"
+    PASAPORTE = "7"
+
+
+class TipoAfectacionIGV(str, Enum):
+    """Catálogo 07 SUNAT: afectación al IGV (operaciones onerosas iniciales).
+
+    La afectación es siempre explícita; nunca se deduce del porcentaje.
+    La arquitectura permite agregar el resto de códigos del catálogo
+    (gratuitas 01-08, IVAP, etc.) sin cambios estructurales.
+    """
+
+    GRAVADO = "10"
+    EXONERADO = "20"
+    INAFECTO = "30"
+    EXPORTACION = "40"
+
+
+class UnidadMedida(str, Enum):
+    """Catálogo 51 SUNAT: unidades de medida (subconjunto inicial)."""
+
+    NIU = "NIU"
+    ZZ = "ZZ"
+    KGM = "KGM"
+    LTR = "LTR"
