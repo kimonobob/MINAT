@@ -49,17 +49,19 @@ URI_CATALOGO_TIPO_OPERACION = f"{_BASE_CATALOGO}:catalogo17"
 AGENCIA_SUNAT = "PE:SUNAT"
 AGENCIA_UNECE = "United Nations Economic Commission for Europe"
 
-LISTA_TIPO_DOCUMENTO = "SUNAT:Identificador de Tipo de Documento"
+# Valores tomados de las reglas 4252/4255/4256. Los textos largos que usa
+# el ejemplo de 2017 ("SUNAT:Identificador de...") generan observaciones.
+LISTA_TIPO_DOCUMENTO = "Tipo de Documento"
 LISTA_TIPO_OPERACION = "SUNAT:Identificador de Tipo de Operación"
-LISTA_DOCUMENTO_IDENTIDAD = "SUNAT:Identificador de Documento de Identidad"
-LISTA_AFECTACION_IGV = "SUNAT:Codigo de Tipo de Afectación del IGV"
-LISTA_TIPO_PRECIO = "SUNAT:Indicador de Tipo de Precio"
+LISTA_DOCUMENTO_IDENTIDAD = "Documento de Identidad"
+LISTA_AFECTACION_IGV = "Afectacion del IGV"
+LISTA_TIPO_PRECIO = "Tipo de Precio"
 LISTA_CARGO_DESCUENTO = "Cargo/descuento"
 
 ESQUEMA_CATEGORIA_IMPUESTO = "UN/ECE 5305"
 ESQUEMA_TRIBUTO = "UN/ECE 5153"
 NOMBRE_CATEGORIA_IMPUESTO = "Tax Category Identifier"
-NOMBRE_ESQUEMA_TRIBUTO = "Tax Scheme Identifier"
+NOMBRE_ESQUEMA_TRIBUTO = "Codigo de tributos"
 
 UNIDAD_LISTA = "UN/ECE rec 20"
 MONEDA_LISTA_ID = "ISO 4217 Alpha"

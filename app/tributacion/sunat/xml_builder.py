@@ -111,6 +111,10 @@ class UBLInvoiceBuilder:
             raiz,
             "InvoiceTypeCode",
             comprobante.tipo.value,
+            # El tipo de operación (catálogo 51) viaja como @listID.
+            # El ejemplo de 2017 lo pone en cbc:ProfileID, pero las reglas
+            # vigentes lo exigen aquí (ERROR 3205) y ya no mencionan ProfileID.
+            listID=comprobante.tipo_operacion.value,
             listAgencyName=cat.AGENCIA_SUNAT,
             listName=cat.LISTA_TIPO_DOCUMENTO,
             listURI=cat.URI_CATALOGO_01,
@@ -161,46 +165,59 @@ class UBLInvoiceBuilder:
         _cbc(referencia, "URI", f"#{ID_FIRMA}")
 
     def _emisor(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
+        """Emisor con la estructura que exigen las reglas vigentes.
+
+        El ejemplo de la guía de 2017 pone el RUC en cac:PartyTaxScheme,
+        pero las reglas de validación piden cac:PartyIdentification/cbc:ID
+        con @schemeID='6' (ERROR 1008/1007) y la razón social en
+        cac:PartyLegalEntity/cbc:RegistrationName (ERROR 1037). Enviado a
+        beta con la forma antigua, SUNAT responde 1008.
+        """
         comprobante = calculado.comprobante
         emisor = comprobante.emisor
         proveedor = _cac(raiz, "AccountingSupplierParty")
         parte = _cac(proveedor, "Party")
-        nombre_parte = _cac(parte, "PartyName")
-        _cbc(nombre_parte, "Name", emisor.nombre_comercial or emisor.razon_social)
 
-        esquema = _cac(parte, "PartyTaxScheme")
-        _cbc(esquema, "RegistrationName", emisor.razon_social)
+        identificacion = _cac(parte, "PartyIdentification")
         _cbc(
-            esquema,
-            "CompanyID",
+            identificacion,
+            "ID",
             emisor.ruc,
             schemeID="6",
             schemeName=cat.LISTA_DOCUMENTO_IDENTIDAD,
             schemeAgencyName=cat.AGENCIA_SUNAT,
             schemeURI=cat.URI_CATALOGO_06,
         )
-        direccion = _cac(esquema, "RegistrationAddress")
+
+        nombre_parte = _cac(parte, "PartyName")
+        _cbc(nombre_parte, "Name", emisor.nombre_comercial or emisor.razon_social)
+
+        legal = _cac(parte, "PartyLegalEntity")
+        _cbc(legal, "RegistrationName", emisor.razon_social)
+        direccion = _cac(legal, "RegistrationAddress")
+        # ERROR 3030: obligatorio cuando la serie no empieza con número.
         _cbc(direccion, "AddressTypeCode", comprobante.establecimiento.codigo)
-        tributo = _cac(esquema, "TaxScheme")
-        _cbc(tributo, "ID", "-")
 
     def _adquirente(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
+        """Adquirente: PartyIdentification (ERROR 2014/2015) y RegistrationName
+        (ERROR 2021), igual que el emisor."""
         cliente = calculado.comprobante.cliente
         adquirente = _cac(raiz, "AccountingCustomerParty")
         parte = _cac(adquirente, "Party")
-        esquema = _cac(parte, "PartyTaxScheme")
-        _cbc(esquema, "RegistrationName", cliente.nombre_razon_social)
+
+        identificacion = _cac(parte, "PartyIdentification")
         _cbc(
-            esquema,
-            "CompanyID",
+            identificacion,
+            "ID",
             cliente.numero_documento,
             schemeID=cliente.tipo_documento.value,
             schemeName=cat.LISTA_DOCUMENTO_IDENTIDAD,
             schemeAgencyName=cat.AGENCIA_SUNAT,
             schemeURI=cat.URI_CATALOGO_06,
         )
-        tributo = _cac(esquema, "TaxScheme")
-        _cbc(tributo, "ID", "-")
+
+        legal = _cac(parte, "PartyLegalEntity")
+        _cbc(legal, "RegistrationName", cliente.nombre_razon_social)
 
     def _forma_pago(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
         """cac:PaymentTerms, obligatorio en facturas desde el 01/09/2021.
@@ -254,7 +271,7 @@ class UBLInvoiceBuilder:
             tributo.codigo,
             schemeID=cat.ESQUEMA_TRIBUTO,
             schemeName=cat.NOMBRE_ESQUEMA_TRIBUTO,
-            schemeAgencyName=cat.AGENCIA_UNECE,
+            schemeAgencyName=cat.AGENCIA_SUNAT,
         )
         _cbc(esquema, "Name", tributo.nombre)
         _cbc(esquema, "TaxTypeCode", tributo.codigo_internacional)
@@ -292,10 +309,13 @@ class UBLInvoiceBuilder:
 
         referencia = _cac(linea, "PricingReference")
         alternativo = _cac(referencia, "AlternativeConditionPrice")
+        # ERROR 3270: SUNAT recalcula este precio como
+        # (valor de venta + tributos del ítem) / cantidad. Con descuento de
+        # línea, el precio de lista ya no cuadra: hay que declarar el efectivo.
         _cbc(
             alternativo,
             "PriceAmount",
-            cifra_unitaria(item.precio_unitario),
+            cifra_unitaria(item.precio_venta_unitario),
             currencyID=moneda,
         )
         _cbc(

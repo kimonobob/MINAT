@@ -20,9 +20,10 @@ class ComprobanteItem(BaseModel):
     # eso debe fallar, no pasar en silencio.
     model_config = ConfigDict(extra="forbid")
 
-    # SUNAT: cbc:ID del ítem es an..30 y cbc:Description an..250.
+    # SUNAT: cbc:ID del ítem es an..30 y cbc:Description an..500
+    # (ERROR 2027; la guía de 2017 decía 250, las reglas vigentes 500).
     codigo: str = Field(min_length=1, max_length=30)
-    descripcion: str = Field(min_length=1, max_length=250)
+    descripcion: str = Field(min_length=1, max_length=500)
     unidad_medida: UnidadMedida
     cantidad: ImporteDecimal = Field(gt=0)
     precio_unitario: ImporteDecimal = Field(gt=0)
@@ -68,6 +69,9 @@ class ItemCalculado(BaseModel):
     codigo_sunat: str | None
     cantidad: Decimal
     precio_unitario: Decimal
+    # Precio de venta unitario ya rebajado: (valor_venta + igv) / cantidad.
+    # Es el que viaja al XML; SUNAT lo recalcula así (ERROR 3270).
+    precio_venta_unitario: Decimal
     valor_unitario: Decimal
     afectacion_igv: TipoAfectacionIGV
     tasa_igv: Decimal

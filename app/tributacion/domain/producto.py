@@ -17,7 +17,7 @@ class Producto(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     codigo: str = Field(min_length=1, max_length=30)
-    descripcion: str = Field(min_length=1, max_length=250)
+    descripcion: str = Field(min_length=1, max_length=500)
     unidad_medida: UnidadMedida
     precio_unitario: ImporteDecimal = Field(gt=0)
     afectacion_igv: TipoAfectacionIGV

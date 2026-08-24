@@ -1,9 +1,20 @@
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import Response
 
 from app.core.config import settings
 from app.tributacion.domain.comprobante import Comprobante, ComprobanteCalculado
 from app.tributacion.services.tax_calculator import TaxCalculator
+from app.tributacion.sunat.cliente_soap import (
+    URL_BETA,
+    URL_PRODUCCION,
+    ClienteSunat,
+    Credenciales,
+    ErrorDeEnvio,
+    RechazoSunat,
+)
+from app.tributacion.sunat.empaquetado import empaquetar, extraer_xml, nombre_zip
 from app.tributacion.sunat.firma import (
     CertificadoDigital,
     ErrorDeFirma,
@@ -84,3 +95,84 @@ def generar_xml_firmado(comprobante: Comprobante) -> Response:
         media_type="application/xml",
         headers={"Content-Disposition": f'attachment; filename="{archivo}"'},
     )
+
+
+def _certificado_configurado() -> CertificadoDigital:
+    if not settings.CERTIFICATE_PATH:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "No hay certificado configurado. Define CERTIFICATE_PATH y "
+                "CERTIFICATE_PASSWORD en el .env; para desarrollo puedes generar "
+                "uno con: python -m scripts.certificado_pruebas --ruc <RUC>"
+            ),
+        )
+    try:
+        return CertificadoDigital.desde_pfx(
+            settings.CERTIFICATE_PATH, settings.CERTIFICATE_PASSWORD or None
+        )
+    except ErrorDeFirma as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)
+        ) from error
+
+
+@router.post("/enviar")
+def enviar_a_sunat(comprobante: Comprobante) -> dict:
+    """Calcula, firma, empaqueta y envía el comprobante a SUNAT.
+
+    Devuelve el CDR tal como llegó, sin interpretarlo: leer el ResponseCode
+    y las observaciones es trabajo del Hito 6. El CDR se guarda en
+    `storage/cdr/` para no perderlo.
+
+    En beta las credenciales son las publicadas por SUNAT ([RUC]MODDATOS);
+    en producción hay que definir SUNAT_USER y SUNAT_PASSWORD con una clave
+    SOL secundaria.
+    """
+    certificado = _certificado_configurado()
+    calculado = TaxCalculator().calcular(comprobante)
+    ruc = comprobante.emisor.ruc
+
+    if settings.SUNAT_ENV == "beta":
+        credenciales = Credenciales.beta(ruc)
+        url = URL_BETA
+    else:
+        if not settings.SUNAT_USER or not settings.SUNAT_PASSWORD:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Falta SUNAT_USER y SUNAT_PASSWORD para enviar a produccion",
+            )
+        credenciales = Credenciales(
+            ruc=ruc, usuario=settings.SUNAT_USER, password=settings.SUNAT_PASSWORD
+        )
+        url = URL_PRODUCCION
+
+    archivo_xml = nombre_archivo(calculado)
+    paquete = empaquetar(archivo_xml, firmar_xml(generar_xml(calculado), certificado))
+
+    try:
+        respuesta = ClienteSunat(credenciales, url=url).enviar_comprobante(
+            nombre_zip(archivo_xml), paquete
+        )
+    except RechazoSunat as rechazo:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"codigo": rechazo.codigo, "mensaje": rechazo.mensaje},
+        ) from rechazo
+    except ErrorDeEnvio as error:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error)) from error
+
+    nombre_cdr, cdr = extraer_xml(respuesta.contenido_zip)
+    destino = Path("storage/cdr") / respuesta.nombre_zip
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_bytes(respuesta.contenido_zip)
+
+    return {
+        "archivo": archivo_xml,
+        "ambiente": settings.SUNAT_ENV,
+        "cdr": {
+            "archivo": nombre_cdr,
+            "guardado_en": str(destino),
+            "xml": cdr.decode("ISO-8859-1"),
+        },
+    }

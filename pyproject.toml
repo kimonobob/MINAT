@@ -6,7 +6,10 @@ requires-python = ">=3.10"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q --strict-markers"
+addopts = "-q --strict-markers -m 'not beta'"
+markers = [
+    "beta: toca el servicio real de SUNAT beta; se ejecuta con -m beta",
+]
 
 [tool.ruff]
 line-length = 100

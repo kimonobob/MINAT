@@ -69,6 +69,7 @@ class TaxCalculator:
             codigo_sunat=item.codigo_sunat,
             cantidad=item.cantidad,
             precio_unitario=item.precio_unitario,
+            precio_venta_unitario=unitario((valor_venta + igv) / item.cantidad),
             valor_unitario=valor_unitario,
             afectacion_igv=item.afectacion_igv,
             tasa_igv=item.tasa_igv,

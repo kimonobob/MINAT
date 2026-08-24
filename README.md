@@ -81,6 +81,7 @@ Con el servidor activo:
 | POST   | `/api/v1/tributacion/calcular`  | Cálculo tributario de un comprobante (desarrollo) |
 | POST   | `/api/v1/tributacion/xml`       | XML UBL 2.1 del comprobante, sin firmar           |
 | POST   | `/api/v1/tributacion/xml/firmado` | XML UBL 2.1 firmado digitalmente (XAdES-BES)    |
+| POST   | `/api/v1/tributacion/enviar`    | Calcula, firma, empaqueta y envía a SUNAT         |
 
 ## Motor tributario
 
@@ -303,6 +304,58 @@ invalida la firma**.
 Y el cierre del círculo: un comprobante sin firmar **no** valida contra el XSD porque
 `ext:ExtensionContent` no admite estar vacío; **firmado sí valida entero**.
 
+
+## Envío a SUNAT (Hito 5)
+
+**MINAT emite comprobantes aceptados por SUNAT.** Verificado contra
+`e-beta.sunat.gob.pe`: boleta y factura con descuento, exonerado y tildes, ambas con
+`ResponseCode 0` y **cero observaciones**.
+
+La cadena completa: calcular → XML UBL 2.1 → firmar → ZIP → `sendBill` → CDR.
+
+- **`empaquetado.py`** — ZIP con el nombre `RUC-Tipo-Serie-Correlativo.zip` y el XML
+  en **ISO-8859-1** (sección 1.4.c del manual del programador). Si el texto trae un
+  carácter fuera de Latin-1, falla con un mensaje que dice dónde buscarlo.
+- **`cliente_soap.py`** — sobre SOAP con WS-Security UsernameToken. El sobre se arma a
+  mano: el servicio tiene una sola operación relevante y una cabecera mínima, así que
+  una librería WSDL solo agregaría capas donde depurar.
+
+### Credenciales
+
+En beta, el manual (sección 2.3) publica las credenciales: usuario `[RUC]MODDATOS`,
+contraseña `MODDATOS`. Y **no exige un certificado registrado en SUNAT**, por eso el
+autofirmado de `scripts/certificado_pruebas` alcanza para toda la cadena.
+
+En producción hay que definir `SUNAT_USER` y `SUNAT_PASSWORD` con una clave SOL
+**secundaria** que tenga el perfil de envío de documentos electrónicos.
+
+### Tres cosas que solo se descubren enviando de verdad
+
+1. **La carpeta `dummy` rompe el envío.** La sección 1.3 del manual dice que el ZIP
+   lleva "una carpeta de nombre dummy (vacío) y un documento XML". Con ella, SUNAT
+   responde `0160 - El archivo XML esta vacio`, tanto si va como entrada de directorio
+   como si va de archivo vacío. Sin ella, procesa el documento con normalidad.
+2. **El RUC del emisor no va en `PartyTaxScheme`.** El ejemplo de la guía de 2017 lo
+   pone ahí y SUNAT responde `1008`. Las reglas vigentes lo piden en
+   `cac:PartyIdentification/cbc:ID@schemeID="6"`, y la razón social en
+   `cac:PartyLegalEntity/cbc:RegistrationName`.
+3. **El tipo de operación va en `cbc:InvoiceTypeCode@listID`**, no en `cbc:ProfileID`.
+   Sin ese atributo, SUNAT responde `3205`. `ProfileID` ya no aparece en ninguna regla.
+
+Y una cuarta, propia del descuento: `AlternativeConditionPrice` debe declarar el
+precio **efectivo** `(valor de venta + tributos) / cantidad`, no el de lista. Con
+descuento de línea, el de lista dispara `3270`.
+
+### Pruebas
+
+La suite normal no toca la red: las respuestas de SUNAT se simulan. El envío real
+está marcado aparte y se ejecuta a propósito:
+
+```bash
+pytest            # 175 pruebas, sin red
+pytest -m beta    # envía de verdad a e-beta.sunat.gob.pe
+```
+
 ## Fuentes oficiales
 
 Todo lo tributario de este proyecto sale de <https://cpe.sunat.gob.pe/guias-y-manuales>:
@@ -314,6 +367,8 @@ Todo lo tributario de este proyecto sale de <https://cpe.sunat.gob.pe/guias-y-ma
 | Reglas de validación | actualizado al 30.07.2026 |
 | Archivo XSD 2.1 | 28/02/2022 |
 | Anexo N.° 8 — Catálogo de códigos | RS 245-2017 |
+| Manual del programador (SEE - Sistemas del Contribuyente) | vigente |
+| Servicios Web disponibles (beta y producción) | vigente |
 
 Las guías XML son las que SUNAT publica hoy como vigentes; las **reglas de validación**
 se actualizan mucho más seguido y mandan sobre los ejemplos de las guías cuando hay

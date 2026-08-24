@@ -17,6 +17,15 @@ htmlcov/
 data/*.db
 data/*.sqlite3
 
+# Documentos generados y recibidos: son datos del contribuyente, no del proyecto.
+storage/xml/*
+!storage/xml/.gitkeep
+storage/cdr/*
+!storage/cdr/.gitkeep
+storage/pdf/*
+!storage/pdf/.gitkeep
+
+# Certificados y llaves privadas: jamas al repositorio.
 storage/certificates/*
 !storage/certificates/.gitkeep
 

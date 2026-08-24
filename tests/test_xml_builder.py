@@ -120,15 +120,36 @@ def test_leyenda_1000_con_el_importe_en_letras(comprobante_factory, cliente_dni)
 
 
 def test_emisor_y_adquirente(comprobante_factory, cliente_dni):
-    raiz = construir_arbol(boleta(comprobante_factory, cliente_dni))
-    emisor = raiz.find(f"{CAC}AccountingSupplierParty/{CAC}Party/{CAC}PartyTaxScheme")
-    assert emisor.find(f"{CBC}CompanyID").text == "20123456789"
-    assert emisor.find(f"{CBC}CompanyID").attrib["schemeID"] == "6"
-    assert emisor.find(f"{CAC}RegistrationAddress/{CBC}AddressTypeCode").text == "0001"
+    """Estructura exigida por las reglas vigentes, no la de la guia de 2017.
 
-    cliente = raiz.find(f"{CAC}AccountingCustomerParty/{CAC}Party/{CAC}PartyTaxScheme")
-    assert cliente.find(f"{CBC}CompanyID").text == "12345678"
-    assert cliente.find(f"{CBC}CompanyID").attrib["schemeID"] == "1"
+    El RUC del emisor va en cac:PartyIdentification/cbc:ID con schemeID='6'
+    (ERROR 1008/1007) y la razon social en PartyLegalEntity (ERROR 1037).
+    Enviar la forma antigua (PartyTaxScheme) hace que SUNAT responda 1008.
+    """
+    raiz = construir_arbol(boleta(comprobante_factory, cliente_dni))
+
+    emisor = raiz.find(f"{CAC}AccountingSupplierParty/{CAC}Party")
+    identificacion = emisor.find(f"{CAC}PartyIdentification/{CBC}ID")
+    assert identificacion.text == "20123456789"
+    assert identificacion.attrib["schemeID"] == "6"
+    legal = emisor.find(f"{CAC}PartyLegalEntity")
+    assert legal.find(f"{CBC}RegistrationName").text == "Restaurant El Sabor SAC"
+    assert legal.find(f"{CAC}RegistrationAddress/{CBC}AddressTypeCode").text == "0001"
+
+    cliente = raiz.find(f"{CAC}AccountingCustomerParty/{CAC}Party")
+    documento = cliente.find(f"{CAC}PartyIdentification/{CBC}ID")
+    assert documento.text == "12345678"
+    assert documento.attrib["schemeID"] == "1"
+    assert cliente.find(f"{CAC}PartyLegalEntity/{CBC}RegistrationName").text == (
+        "Cliente de Prueba"
+    )
+
+
+def test_ya_no_se_emite_partytaxscheme(comprobante_factory, cliente_dni):
+    """Las reglas vigentes no lo piden; se emite solo lo necesario."""
+    raiz = construir_arbol(boleta(comprobante_factory, cliente_dni))
+    assert raiz.find(f"{CAC}AccountingSupplierParty/{CAC}Party/{CAC}PartyTaxScheme") is None
+    assert raiz.find(f"{CAC}AccountingCustomerParty/{CAC}Party/{CAC}PartyTaxScheme") is None
 
 
 # --- impuestos y totales --------------------------------------------------

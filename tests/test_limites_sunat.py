@@ -2,8 +2,8 @@
 
 Las longitudes están tomadas de la tabla "CONTENIDO DE LA BOLETA ELECTRONICA"
 de la guía oficial: an..100 para nombres y razón social, an..250 para la
-descripción del ítem, an..30 para el código de producto y n8 para el código
-de producto SUNAT.
+descripción del ítem (an..500 según las reglas vigentes, ERROR 2027),
+an..30 para el código de producto y n8 para el código de producto SUNAT.
 """
 
 from decimal import Decimal
@@ -77,13 +77,14 @@ def test_nombre_del_cliente_supera_100_falla():
 # --- an..250 / an..30: ítem -----------------------------------------------
 
 
-def test_descripcion_de_250_caracteres_pasa():
-    assert len(construir_linea(descripcion="A" * 250).descripcion) == 250
+def test_descripcion_de_500_caracteres_pasa():
+    """Las reglas vigentes admiten an..500 (ERROR 2027); la guía de 2017 decía 250."""
+    assert len(construir_linea(descripcion="A" * 500).descripcion) == 500
 
 
-def test_descripcion_de_251_caracteres_falla():
+def test_descripcion_de_501_caracteres_falla():
     with pytest.raises(ValidationError):
-        construir_linea(descripcion="A" * 251)
+        construir_linea(descripcion="A" * 501)
 
 
 def test_codigo_de_producto_supera_30_falla():
