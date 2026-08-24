@@ -80,6 +80,7 @@ Con el servidor activo:
 | GET    | `/api/v1/health`                | Estado del servicio                |
 | POST   | `/api/v1/tributacion/calcular`  | Cálculo tributario de un comprobante (desarrollo) |
 | POST   | `/api/v1/tributacion/xml`       | XML UBL 2.1 del comprobante, sin firmar           |
+| POST   | `/api/v1/tributacion/xml/firmado` | XML UBL 2.1 firmado digitalmente (XAdES-BES)    |
 
 ## Motor tributario
 
@@ -248,6 +249,59 @@ guía **solo para gravado** (`S`). Los valores `E` (exonerado), `O` (inafecto) y
 (exportación) provienen de la semántica UN/ECE 5305 y del uso estándar del mercado
 peruano. Se confirman contra SUNAT beta en el Hito 5.
 
+
+
+## Firma digital XAdES-BES (Hito 4)
+
+`app/tributacion/sunat/firma.py` coloca la firma dentro del contenedor que el
+Hito 3 dejó vacío:
+`/Invoice/ext:UBLExtensions/ext:UBLExtension/ext:ExtensionContent/ds:Signature`.
+
+Es una firma **enveloped**: la referencia apunta al documento completo con `URI=""`
+y una transformación `enveloped-signature` que excluye la propia firma del cálculo.
+El mensaje del ERROR 2090 de SUNAT confirma que el URI "debe estar vacío".
+
+### Los tres detalles donde mueren las implementaciones
+
+1. **Canonicalización.** El digest se calcula sobre **C14N 1.0**
+   (`REC-xml-c14n-20010315`), no sobre el texto del XML. Se usa `lxml`, que
+   implementa esa versión. `xml.etree.canonicalize` de la stdlib es **C14N 2.0** y
+   produce octetos distintos: firmar con ella da una firma que SUNAT rechaza.
+2. **Qué se digiere.** La transformación enveloped excluye el `ds:Signature`. MINAT
+   lo replica quitando la firma de una copia del árbol antes de canonicalizar, que es
+   exactamente lo que hará el validador.
+3. **Orden de operaciones.** El `DigestValue` se calcula y escribe **antes** de
+   canonicalizar `ds:SignedInfo`, porque vive dentro de él. `SignatureValue` y
+   `KeyInfo` se agregan después y no alteran el digest.
+
+### Algoritmo
+
+Por defecto **SHA-1** (`rsa-sha1` + `sha1`), que es el del ejemplo oficial de SUNAT y
+el que usa el grueso del mercado peruano. Las reglas de validación no restringen el
+algoritmo: solo exigen que los atributos existan. `SHA256` está implementado y
+probado, para intentar la migración contra beta en el Hito 5.
+
+### Certificado para desarrollar sin gastar
+
+SUNAT solo acepta certificados de una entidad acreditada **en producción**. Para
+desarrollar y para beta, MINAT genera uno autofirmado:
+
+```bash
+python -m scripts.certificado_pruebas --ruc 20123456789
+```
+
+Deja el `.pfx` en `storage/certificates/` (excluido de git) e imprime las dos líneas
+que hay que poner en el `.env`. Ni el certificado ni la contraseña se versionan nunca.
+
+### Qué garantizan las pruebas
+
+`tests/test_firma.py` cubre carga del `.pfx` y errores claros de contraseña o ruta,
+presencia de **todos** los tags que exigen los errores 2085 a 2101, `URI` vacío,
+base64 sin saltos de línea, y lo esencial: **alterar un importe o una descripción
+invalida la firma**.
+
+Y el cierre del círculo: un comprobante sin firmar **no** valida contra el XSD porque
+`ext:ExtensionContent` no admite estar vacío; **firmado sí valida entero**.
 
 ## Fuentes oficiales
 

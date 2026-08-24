@@ -1,6 +1,3 @@
 # Herramientas de desarrollo (no necesarias en produccion)
 -r requirements.txt
 ruff>=0.6.0
-
-# Valida el XML generado contra el XSD oficial de SUNAT (tests/test_xsd_oficial.py)
-lxml>=5.0.0

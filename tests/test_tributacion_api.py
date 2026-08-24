@@ -145,3 +145,33 @@ def test_endpoint_xml_rechaza_comprobante_invalido():
     payload = payload_base()
     payload["serie"] = "F001"
     assert client.post("/api/v1/tributacion/xml", json=payload).status_code == 422
+
+
+def test_endpoint_xml_firmado_sin_certificado_avisa_claro(monkeypatch):
+    """Sin certificado configurado no se inventa nada: se explica qué hacer."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "CERTIFICATE_PATH", "")
+    response = client.post("/api/v1/tributacion/xml/firmado", json=payload_base())
+    assert response.status_code == 503
+    assert "scripts.certificado_pruebas" in response.text
+
+
+def test_endpoint_xml_firmado_devuelve_comprobante_firmado(tmp_path, monkeypatch):
+    from app.core.config import settings
+    from scripts.certificado_pruebas import crear_certificado_autofirmado
+
+    ruta = tmp_path / "pruebas.pfx"
+    ruta.write_bytes(crear_certificado_autofirmado(ruc="20123456789", password="clave"))
+    monkeypatch.setattr(settings, "CERTIFICATE_PATH", str(ruta))
+    monkeypatch.setattr(settings, "CERTIFICATE_PASSWORD", "clave")
+
+    response = client.post("/api/v1/tributacion/xml/firmado", json=payload_base())
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/xml")
+    assert "20123456789-03-B001-00000001.xml" in response.headers["content-disposition"]
+
+    from app.tributacion.sunat.firma import verificar_firma
+
+    assert "<ds:Signature" in response.text
+    assert verificar_firma(response.text) is True

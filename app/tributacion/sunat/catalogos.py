@@ -16,9 +16,12 @@ NS_CBC = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
 NS_EXT = "urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2"
 NS_DS = "http://www.w3.org/2000/09/xmldsig#"
 
-# Declarados en el ejemplo oficial aunque el documento no los use.
+# Declarados en la raíz igual que en el ejemplo oficial de SUNAT. El de ds
+# se usa recién al firmar (Hito 4); el resto no se usa nunca, pero el
+# ejemplo los declara y se respeta.
 NS_DECORATIVOS = {
     "xmlns:ccts": "urn:un:unece:uncefact:documentation:2",
+    "xmlns:ds": NS_DS,
     "xmlns:qdt": "urn:oasis:names:specification:ubl:schema:xsd:QualifiedDatatypes-2",
     "xmlns:udt": ("urn:un:unece:uncefact:data:specification:UnqualifiedDataTypesSchemaModule:2"),
     "xmlns:xsi": "http://www.w3.org/2001/XMLSchema-instance",
