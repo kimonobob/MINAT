@@ -3,9 +3,12 @@ from fastapi import FastAPI
 from app.api.routes.health import router as health_router
 from app.api.routes.tributacion import router as tributacion_router
 from app.core.config import settings
+from app.core.database import crear_tablas
 
 
 def create_app() -> FastAPI:
+    crear_tablas()
+
     application = FastAPI(
         title="MINAT API",
         description=settings.APP_DESCRIPTION,

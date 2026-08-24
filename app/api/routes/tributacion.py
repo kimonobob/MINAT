@@ -1,11 +1,24 @@
+"""Emisión de comprobantes, siempre a nombre del negocio autenticado."""
+
+from __future__ import annotations
+
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, status
 from fastapi.responses import Response
+from pydantic import ValidationError
 
+from app.api.dependencias import NegocioActual, Sesion
 from app.core.config import settings
+from app.negocios.modelos import Negocio
+from app.negocios.servicio import (
+    ErrorDeNegocio,
+    reservar_correlativo,
+    ultimo_correlativo,
+)
 from app.tributacion.domain.comprobante import Comprobante, ComprobanteCalculado
 from app.tributacion.domain.resumen import ResumenDiario
+from app.tributacion.domain.solicitud import SolicitudComprobante
 from app.tributacion.services.tax_calculator import TaxCalculator
 from app.tributacion.sunat.cdr import ErrorDeCDR, clasificar, leer_cdr
 from app.tributacion.sunat.cliente_soap import (
@@ -17,25 +30,149 @@ from app.tributacion.sunat.cliente_soap import (
     RechazoSunat,
 )
 from app.tributacion.sunat.empaquetado import empaquetar, extraer_xml, nombre_zip
-from app.tributacion.sunat.firma import (
-    CertificadoDigital,
-    ErrorDeFirma,
-    firmar_xml,
-)
+from app.tributacion.sunat.firma import CertificadoDigital, ErrorDeFirma, firmar_xml
 from app.tributacion.sunat.resumen_builder import generar_resumen_xml
 from app.tributacion.sunat.xml_builder import generar_xml, nombre_archivo, numeracion
 
 router = APIRouter(prefix="/tributacion", tags=["Tributación"])
 
 
-@router.post("/calcular", response_model=ComprobanteCalculado)
-def calcular_comprobante(comprobante: Comprobante) -> ComprobanteCalculado:
-    """Endpoint de desarrollo: calcula tributos de un comprobante no emitido.
+# --- piezas compartidas ----------------------------------------------------
 
-    Recibe el borrador del comprobante y devuelve ítems detallados y totales
-    recalculados por MINAT; los totales recibidos se ignoran.
+
+def _componer(negocio: Negocio, solicitud: SolicitudComprobante, numero: int) -> Comprobante:
+    """Arma el comprobante: lo del negocio + lo de la solicitud.
+
+    El emisor, el establecimiento y el número los pone MINAT. La caja solo
+    aporta qué se vendió y a quién.
+
+    Las reglas del dominio (serie que no corresponde al tipo, factura sin
+    RUC…) se traducen a 422: son datos que el emisor puede corregir, no
+    fallos del servicio.
     """
-    return TaxCalculator().calcular(comprobante)
+    try:
+        return _construir(negocio, solicitud, numero)
+    except (ValidationError, ValueError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+        ) from error
+
+
+def _construir(negocio: Negocio, solicitud: SolicitudComprobante, numero: int) -> Comprobante:
+    return Comprobante(
+        tipo=solicitud.tipo,
+        serie=solicitud.serie,
+        numero=numero,
+        moneda=solicitud.moneda,
+        tipo_operacion=solicitud.tipo_operacion,
+        forma_pago=solicitud.forma_pago,
+        emisor=negocio.como_emisor(),
+        establecimiento=negocio.establecimiento_principal(),
+        cliente=solicitud.cliente,
+        items=solicitud.items,
+        observaciones=solicitud.observaciones,
+    )
+
+
+def _previsualizar(
+    negocio: Negocio, sesion: Sesion, solicitud: SolicitudComprobante
+) -> ComprobanteCalculado:
+    """Compone el comprobante SIN consumir el correlativo.
+
+    Muestra el número que *tocaría*, para que la vista previa coincida con
+    lo que se emitiría. Reservarlo aquí dejaría un hueco cada vez que
+    alguien recalcula un pedido.
+    """
+    try:
+        siguiente = ultimo_correlativo(sesion, negocio, solicitud.tipo, solicitud.serie) + 1
+    except ErrorDeNegocio as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+        ) from error
+    return TaxCalculator().calcular(_componer(negocio, solicitud, siguiente))
+
+
+def _emitir(
+    negocio: Negocio, sesion: Sesion, solicitud: SolicitudComprobante
+) -> ComprobanteCalculado:
+    """Compone el comprobante consumiendo el correlativo de verdad."""
+    try:
+        numero = reservar_correlativo(sesion, negocio, solicitud.tipo, solicitud.serie)
+    except ErrorDeNegocio as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+        ) from error
+    return TaxCalculator().calcular(_componer(negocio, solicitud, numero))
+
+
+def _certificado_de(negocio: Negocio) -> CertificadoDigital:
+    """Certificado del negocio.
+
+    Cada inquilino firma con el suyo; nunca se comparte. Si el negocio aún
+    no lo tiene cargado se usa el del `.env`, que es una comodidad de
+    desarrollo y no debería sobrevivir a la primera instalación real.
+    """
+    ruta = negocio.certificado_ruta or settings.CERTIFICATE_PATH
+    clave = negocio.certificado_password or settings.CERTIFICATE_PASSWORD
+    if not ruta:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                f"El negocio {negocio.ruc} no tiene certificado digital cargado. "
+                "Para desarrollo puedes generar uno con: "
+                "python -m scripts.certificado_pruebas --ruc <RUC>"
+            ),
+        )
+    try:
+        return CertificadoDigital.desde_pfx(ruta, clave or None)
+    except ErrorDeFirma as error:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)
+        ) from error
+
+
+def _conexion(negocio: Negocio) -> tuple[Credenciales, str]:
+    """Credenciales SOL del negocio y ambiente al que se envía."""
+    if settings.SUNAT_ENV == "beta":
+        return Credenciales.beta(negocio.ruc), URL_BETA
+    usuario = negocio.sunat_usuario or settings.SUNAT_USER
+    password = negocio.sunat_password or settings.SUNAT_PASSWORD
+    if not usuario or not password:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                f"El negocio {negocio.ruc} no tiene clave SOL configurada; "
+                "sin ella no se puede emitir en producción"
+            ),
+        )
+    return (
+        Credenciales(ruc=negocio.ruc, usuario=usuario, password=password),
+        URL_PRODUCCION,
+    )
+
+
+def _guardar_cdr(nombre: str, contenido: bytes, negocio: Negocio) -> Path:
+    """Cada negocio guarda lo suyo en su propia carpeta."""
+    destino = Path("storage/cdr") / negocio.ruc / nombre
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_bytes(contenido)
+    return destino
+
+
+def _archivo(calculado: ComprobanteCalculado) -> tuple[str, str]:
+    xml = nombre_archivo(calculado)
+    return xml, nombre_zip(xml)
+
+
+# --- vista previa ----------------------------------------------------------
+
+
+@router.post("/calcular", response_model=ComprobanteCalculado)
+def calcular_comprobante(
+    solicitud: SolicitudComprobante, negocio: NegocioActual, sesion: Sesion
+) -> ComprobanteCalculado:
+    """Calcula el comprobante sin emitirlo ni consumir numeración."""
+    return _previsualizar(negocio, sesion, solicitud)
 
 
 @router.post(
@@ -43,15 +180,12 @@ def calcular_comprobante(comprobante: Comprobante) -> ComprobanteCalculado:
     response_class=Response,
     responses={200: {"content": {"application/xml": {}}}},
 )
-def generar_xml_comprobante(comprobante: Comprobante) -> Response:
-    """Genera el XML UBL 2.1 del comprobante (sin firmar).
-
-    El documento sale con el contenedor ext:UBLExtensions vacío: la firma
-    digital se incorpora en el Hito 4. El nombre de archivo SUNAT viaja en
-    la cabecera Content-Disposition.
-    """
-    calculado = TaxCalculator().calcular(comprobante)
-    archivo = nombre_archivo(calculado)
+def generar_xml_comprobante(
+    solicitud: SolicitudComprobante, negocio: NegocioActual, sesion: Sesion
+) -> Response:
+    """XML UBL 2.1 sin firmar. Vista previa: no consume numeración."""
+    calculado = _previsualizar(negocio, sesion, solicitud)
+    archivo, _ = _archivo(calculado)
     return Response(
         content=generar_xml(calculado),
         media_type="application/xml",
@@ -64,102 +198,40 @@ def generar_xml_comprobante(comprobante: Comprobante) -> Response:
     response_class=Response,
     responses={200: {"content": {"application/xml": {}}}},
 )
-def generar_xml_firmado(comprobante: Comprobante) -> Response:
-    """Genera el XML UBL 2.1 y lo firma digitalmente (XAdES-BES).
-
-    Requiere CERTIFICATE_PATH y CERTIFICATE_PASSWORD configurados. Para
-    desarrollar sin comprar un certificado:
-
-        python -m scripts.certificado_pruebas --ruc <tu RUC>
-    """
-    if not settings.CERTIFICATE_PATH:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "No hay certificado configurado. Define CERTIFICATE_PATH y "
-                "CERTIFICATE_PASSWORD en el .env; para desarrollo puedes generar "
-                "uno con: python -m scripts.certificado_pruebas --ruc <RUC>"
-            ),
-        )
-    calculado = TaxCalculator().calcular(comprobante)
-    try:
-        certificado = CertificadoDigital.desde_pfx(
-            settings.CERTIFICATE_PATH, settings.CERTIFICATE_PASSWORD or None
-        )
-        firmado = firmar_xml(generar_xml(calculado), certificado)
-    except ErrorDeFirma as error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)
-        ) from error
-
-    archivo = nombre_archivo(calculado)
+def generar_xml_firmado(
+    solicitud: SolicitudComprobante, negocio: NegocioActual, sesion: Sesion
+) -> Response:
+    """XML firmado con el certificado del negocio. No consume numeración."""
+    certificado = _certificado_de(negocio)
+    calculado = _previsualizar(negocio, sesion, solicitud)
+    archivo, _ = _archivo(calculado)
     return Response(
-        content=firmado,
+        content=firmar_xml(generar_xml(calculado), certificado),
         media_type="application/xml",
         headers={"Content-Disposition": f'attachment; filename="{archivo}"'},
     )
 
 
-def _certificado_configurado() -> CertificadoDigital:
-    if not settings.CERTIFICATE_PATH:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "No hay certificado configurado. Define CERTIFICATE_PATH y "
-                "CERTIFICATE_PASSWORD en el .env; para desarrollo puedes generar "
-                "uno con: python -m scripts.certificado_pruebas --ruc <RUC>"
-            ),
-        )
-    try:
-        return CertificadoDigital.desde_pfx(
-            settings.CERTIFICATE_PATH, settings.CERTIFICATE_PASSWORD or None
-        )
-    except ErrorDeFirma as error:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)
-        ) from error
+# --- emisión ---------------------------------------------------------------
 
 
 @router.post("/enviar")
-def enviar_a_sunat(comprobante: Comprobante) -> dict:
-    """Calcula, firma, empaqueta y envía el comprobante a SUNAT.
+def enviar_a_sunat(solicitud: SolicitudComprobante, negocio: NegocioActual, sesion: Sesion) -> dict:
+    """Emite el comprobante y lo envía a SUNAT.
 
-    Devuelve el estado ya interpretado del comprobante y guarda el CDR en
-    `storage/cdr/`. Un rechazo responde 422 con el código de SUNAT y, si el
-    correlativo quedó quemado, con `reemitir_con_otro_numero`.
-
-    En beta las credenciales son las publicadas por SUNAT ([RUC]MODDATOS);
-    en producción hay que definir SUNAT_USER y SUNAT_PASSWORD con una clave
-    SOL secundaria.
+    Aquí sí se consume el correlativo. Si el envío falla, el número queda
+    gastado: es preferible un hueco en la numeración, que SUNAT admite, a
+    un duplicado, que rechaza.
     """
-    certificado = _certificado_configurado()
-    calculado = TaxCalculator().calcular(comprobante)
-    ruc = comprobante.emisor.ruc
-
-    if settings.SUNAT_ENV == "beta":
-        credenciales = Credenciales.beta(ruc)
-        url = URL_BETA
-    else:
-        if not settings.SUNAT_USER or not settings.SUNAT_PASSWORD:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Falta SUNAT_USER y SUNAT_PASSWORD para enviar a produccion",
-            )
-        credenciales = Credenciales(
-            ruc=ruc, usuario=settings.SUNAT_USER, password=settings.SUNAT_PASSWORD
-        )
-        url = URL_PRODUCCION
-
-    archivo_xml = nombre_archivo(calculado)
-    paquete = empaquetar(archivo_xml, firmar_xml(generar_xml(calculado), certificado))
+    certificado = _certificado_de(negocio)
+    credenciales, url = _conexion(negocio)
+    calculado = _emitir(negocio, sesion, solicitud)
+    archivo, paquete_nombre = _archivo(calculado)
+    paquete = empaquetar(archivo, firmar_xml(generar_xml(calculado), certificado))
 
     try:
-        respuesta = ClienteSunat(credenciales, url=url).enviar_comprobante(
-            nombre_zip(archivo_xml), paquete
-        )
+        respuesta = ClienteSunat(credenciales, url=url).enviar_comprobante(paquete_nombre, paquete)
     except RechazoSunat as rechazo:
-        # Una excepción (códigos 0100-1999) llega como SOAP Fault: el
-        # documento no fue informado y se puede reenviar con el mismo número.
         try:
             tipo = clasificar(rechazo.codigo).value
         except ErrorDeCDR:
@@ -178,73 +250,41 @@ def enviar_a_sunat(comprobante: Comprobante) -> dict:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error)) from error
 
     nombre_cdr, cdr = extraer_xml(respuesta.contenido_zip)
-    destino = Path("storage/cdr") / respuesta.nombre_zip
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    destino.write_bytes(respuesta.contenido_zip)
-
+    destino = _guardar_cdr(respuesta.nombre_zip, respuesta.contenido_zip, negocio)
     constancia = leer_cdr(cdr)
+
     cuerpo = {
         "estado": constancia.estado.value,
         "aceptado": constancia.aceptado,
         "codigo": constancia.codigo,
         "descripcion": constancia.descripcion,
-        "comprobante": constancia.comprobante,
+        "comprobante": constancia.comprobante or numeracion(calculado),
         "ambiente": settings.SUNAT_ENV,
         "observaciones": [
             {"codigo": o.codigo, "descripcion": o.descripcion} for o in constancia.observaciones
         ],
-        "archivo": archivo_xml,
+        "archivo": archivo,
         "cdr": {"archivo": nombre_cdr, "guardado_en": str(destino)},
     }
-
     if not constancia.aceptado:
-        # El comprobante NO quedó registrado. En facturas el correlativo ya
-        # se considera usado: hay que emitir uno nuevo, no reintentar.
-        cuerpo["reemitir_con_otro_numero"] = constancia.consume_numeracion(comprobante.tipo)
+        cuerpo["reemitir_con_otro_numero"] = constancia.consume_numeracion(solicitud.tipo)
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=cuerpo)
-
     return cuerpo
 
 
-def _credenciales_y_url() -> tuple[Credenciales, str]:
-    """Elige ambiente y credenciales segun SUNAT_ENV."""
-    ruc = settings.SUNAT_RUC
-    if settings.SUNAT_ENV == "beta":
-        return Credenciales.beta(ruc), URL_BETA
-    if not settings.SUNAT_USER or not settings.SUNAT_PASSWORD:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Falta SUNAT_USER y SUNAT_PASSWORD para enviar a produccion",
-        )
-    return (
-        Credenciales(ruc=ruc, usuario=settings.SUNAT_USER, password=settings.SUNAT_PASSWORD),
-        URL_PRODUCCION,
-    )
+# --- resumen diario --------------------------------------------------------
 
 
 @router.post("/resumen")
-def enviar_resumen_diario(resumen: ResumenDiario) -> dict:
+def enviar_resumen_diario(resumen: ResumenDiario, negocio: NegocioActual) -> dict:
     """Envía el resumen diario de boletas y devuelve el ticket.
 
-    Las boletas no se informan una por una: van agrupadas en el resumen del
-    día. El envío es asíncrono, así que SUNAT responde un ticket y la
-    constancia se recoge después con `GET /tributacion/ticket/{ticket}`.
+    El emisor del resumen se reemplaza por el del negocio autenticado: un
+    negocio no puede resumir las boletas de otro.
     """
-    certificado = _certificado_configurado()
-    credenciales = Credenciales.beta(resumen.emisor.ruc)
-    url = URL_BETA
-    if settings.SUNAT_ENV != "beta":
-        if not settings.SUNAT_USER or not settings.SUNAT_PASSWORD:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Falta SUNAT_USER y SUNAT_PASSWORD para enviar a produccion",
-            )
-        credenciales = Credenciales(
-            ruc=resumen.emisor.ruc,
-            usuario=settings.SUNAT_USER,
-            password=settings.SUNAT_PASSWORD,
-        )
-        url = URL_PRODUCCION
+    certificado = _certificado_de(negocio)
+    credenciales, url = _conexion(negocio)
+    resumen = resumen.model_copy(update={"emisor": negocio.como_emisor()})
 
     archivo = resumen.nombre_archivo
     paquete = empaquetar(archivo, firmar_xml(generar_resumen_xml(resumen), certificado))
@@ -268,9 +308,9 @@ def enviar_resumen_diario(resumen: ResumenDiario) -> dict:
 
 
 @router.get("/ticket/{ticket}")
-def consultar_ticket(ticket: str) -> dict:
+def consultar_ticket(ticket: str, negocio: NegocioActual) -> dict:
     """Consulta un envío asíncrono y devuelve la constancia si ya está lista."""
-    credenciales, url = _credenciales_y_url()
+    credenciales, url = _conexion(negocio)
     try:
         respuesta = ClienteSunat(credenciales, url=url).consultar_ticket(ticket)
     except RechazoSunat as rechazo:
@@ -285,10 +325,7 @@ def consultar_ticket(ticket: str) -> dict:
         return {"ticket": ticket, "estado": "en_proceso", "listo": False}
 
     nombre_cdr, cdr = extraer_xml(respuesta.contenido_zip)
-    destino = Path("storage/cdr") / f"R-{ticket}.zip"
-    destino.parent.mkdir(parents=True, exist_ok=True)
-    destino.write_bytes(respuesta.contenido_zip)
-
+    destino = _guardar_cdr(f"R-{ticket}.zip", respuesta.contenido_zip, negocio)
     constancia = leer_cdr(cdr)
     return {
         "ticket": ticket,

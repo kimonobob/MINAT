@@ -14,7 +14,9 @@ __pycache__/
 .coverage
 htmlcov/
 
+# La base local, incluidos los archivos auxiliares del modo WAL.
 data/*.db
+data/*.db-*
 data/*.sqlite3
 
 # Documentos generados y recibidos: son datos del contribuyente, no del proyecto.

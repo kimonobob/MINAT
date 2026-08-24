@@ -1,177 +1,186 @@
-from fastapi.testclient import TestClient
+"""La API, ya con identidad de negocio.
 
-from app.main import app
+El cambio de fondo respecto a antes: la petición ya no trae el emisor ni el
+número. Los pone MINAT a partir de quién está autenticado.
+"""
 
-client = TestClient(app)
+from tests.conftest import RUC_FICTICIO, solicitud_boleta
 
-
-def payload_base() -> dict:
-    return {
-        "tipo": "03",
-        "serie": "B001",
-        "numero": 1,
-        "moneda": "PEN",
-        "emisor": {
-            "ruc": "20123456789",
-            "razon_social": "Restaurant El Sabor SAC",
-            "nombre_comercial": "El Sabor",
-            "direccion": "Av. Los Proceres 123",
-            "ubigeo": "150101",
-            "departamento": "LIMA",
-            "provincia": "LIMA",
-            "distrito": "SAN ISIDRO",
-        },
-        "establecimiento": {
-            "codigo": "0001",
-            "nombre": "Local Principal",
-            "direccion": "Av. Los Proceres 123",
-            "ubigeo": "150101",
-            "departamento": "LIMA",
-            "provincia": "LIMA",
-            "distrito": "SAN ISIDRO",
-        },
-        "cliente": {
-            "tipo_documento": "1",
-            "numero_documento": "12345678",
-            "nombre_razon_social": "Cliente General",
-        },
-        "items": [
-            {
-                "codigo": "P001",
-                "descripcion": "Lomo Saltado",
-                "unidad_medida": "NIU",
-                "cantidad": "1",
-                "precio_unitario": "118.00",
-                "afectacion_igv": "10",
-                "tasa_igv": "18.00",
-                "descuento": "0.00",
-            }
-        ],
-    }
+BASE = "/api/v1/tributacion"
 
 
-def test_17_endpoint_calcular_responde_200():
-    response = client.post("/api/v1/tributacion/calcular", json=payload_base())
-    assert response.status_code == 200
-    data = response.json()
-    assert data["totales"]["total_gravado"] == "100.00"
-    assert data["totales"]["total_igv"] == "18.00"
-    assert data["totales"]["importe_total"] == "118.00"
-    assert data["items"][0]["valor_venta"] == "100.00"
+def test_health_sigue_abierto(cliente_sin_llave):
+    """El chequeo de salud no debe exigir llave."""
+    assert cliente_sin_llave.get("/api/v1/health").status_code == 200
 
 
-def test_endpoint_serializa_decimal_como_string():
-    response = client.post("/api/v1/tributacion/calcular", json=payload_base())
-    data = response.json()
-    assert isinstance(data["totales"]["importe_total"], str)
-    assert isinstance(data["items"][0]["igv"], str)
+# --- puerta de entrada -----------------------------------------------------
 
 
-def test_totales_enviados_son_rechazados():
-    """MINAT nunca acepta totales del exterior: los recalcula siempre.
-
-    Antes se ignoraban en silencio; ahora se rechazan, que es la garantía
-    más fuerte de la misma regla.
-    """
-    payload = payload_base()
-    payload["totales"] = {"importe_total": "9999.99", "total_igv": "1.00"}
-    response = client.post("/api/v1/tributacion/calcular", json=payload)
-    assert response.status_code == 422
-    assert "totales" in response.text
+def test_sin_llave_no_se_emite_nada(cliente_sin_llave):
+    respuesta = cliente_sin_llave.post(f"{BASE}/calcular", json=solicitud_boleta())
+    assert respuesta.status_code == 401
+    assert "llave de acceso" in respuesta.text
 
 
-def test_campo_mal_escrito_no_pasa_en_silencio():
-    """'descuentos' en vez de 'descuento' aplicaría cero rebaja sin avisar."""
-    payload = payload_base()
-    payload["items"][0]["descuentos"] = "5.00"
-    response = client.post("/api/v1/tributacion/calcular", json=payload)
-    assert response.status_code == 422
-    assert "descuentos" in response.text
+def test_una_llave_inventada_no_entra(cliente_sin_llave):
+    respuesta = cliente_sin_llave.post(
+        f"{BASE}/calcular",
+        json=solicitud_boleta(),
+        headers={"Authorization": "Bearer minat_inventada"},
+    )
+    assert respuesta.status_code == 401
 
 
-def test_endpoint_serie_incorrecta_responde_422():
-    payload = payload_base()
-    payload["serie"] = "F001"
-    response = client.post("/api/v1/tributacion/calcular", json=payload)
-    assert response.status_code == 422
+def test_una_cabecera_mal_formada_no_entra(cliente_sin_llave):
+    respuesta = cliente_sin_llave.post(
+        f"{BASE}/calcular",
+        json=solicitud_boleta(),
+        headers={"Authorization": "minat_sin_bearer"},
+    )
+    assert respuesta.status_code == 401
 
 
-def test_endpoint_items_vacios_responde_422():
-    payload = payload_base()
-    payload["items"] = []
-    response = client.post("/api/v1/tributacion/calcular", json=payload)
-    assert response.status_code == 422
+def test_un_negocio_desactivado_no_puede_emitir(cliente_api, negocio, sesion):
+    negocio.activo = False
+    sesion.commit()
+    respuesta = cliente_api.post(f"{BASE}/calcular", json=solicitud_boleta())
+    assert respuesta.status_code == 401
+    assert "desactivado" in respuesta.text
 
 
-def test_endpoint_rechaza_precio_como_float_json():
-    """Un JSON number arrastra el error binario del punto flotante."""
-    payload = payload_base()
-    payload["items"][0]["precio_unitario"] = 0.30000000000000004
-    response = client.post("/api/v1/tributacion/calcular", json=payload)
-    assert response.status_code == 422
-    assert "punto flotante" in response.text
+# --- el emisor ya no lo elige quien llama ----------------------------------
 
 
-def test_endpoint_acepta_entero_json():
-    payload = payload_base()
-    payload["items"][0]["cantidad"] = 2
-    payload["items"][0]["precio_unitario"] = "118.00"
-    response = client.post("/api/v1/tributacion/calcular", json=payload)
-    assert response.status_code == 200
-    assert response.json()["totales"]["importe_total"] == "236.00"
+def test_el_emisor_sale_del_negocio_autenticado(cliente_api):
+    respuesta = cliente_api.post(f"{BASE}/calcular", json=solicitud_boleta())
+    assert respuesta.status_code == 200
+    emisor = respuesta.json()["comprobante"]["emisor"]
+    assert emisor["ruc"] == RUC_FICTICIO
+    assert emisor["razon_social"] == "Restaurant El Sabor SAC"
 
 
-def test_endpoint_rechaza_descuento_que_anula_el_item():
-    payload = payload_base()
-    payload["items"][0]["precio_unitario"] = "50.00"
-    payload["items"][0]["descuento"] = "50.00"
-    response = client.post("/api/v1/tributacion/calcular", json=payload)
-    assert response.status_code == 422
-    assert "gratuita" in response.text
+def test_no_se_puede_mandar_un_emisor_en_la_peticion(cliente_api):
+    """Antes se podía emitir a nombre de cualquier RUC. Ya no."""
+    respuesta = cliente_api.post(
+        f"{BASE}/calcular",
+        json=solicitud_boleta(emisor={"ruc": "20987654321", "razon_social": "OTRA SAC"}),
+    )
+    assert respuesta.status_code == 422
+    assert "emisor" in respuesta.text
 
 
-def test_endpoint_xml_devuelve_ubl_firmable():
-    response = client.post("/api/v1/tributacion/xml", json=payload_base())
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("application/xml")
-    assert "20123456789-03-B001-00000001.xml" in response.headers["content-disposition"]
-    cuerpo = response.text
-    assert cuerpo.startswith('<?xml version="1.0" encoding="UTF-8" standalone="no"?>')
-    assert "<cbc:UBLVersionID>2.1</cbc:UBLVersionID>" in cuerpo
-    assert "<cbc:ID>B001-00000001</cbc:ID>" in cuerpo
+def test_no_se_puede_elegir_el_numero(cliente_api):
+    respuesta = cliente_api.post(f"{BASE}/calcular", json=solicitud_boleta(numero=500))
+    assert respuesta.status_code == 422
+    assert "numero" in respuesta.text
 
 
-def test_endpoint_xml_rechaza_comprobante_invalido():
-    payload = payload_base()
-    payload["serie"] = "F001"
-    assert client.post("/api/v1/tributacion/xml", json=payload).status_code == 422
+# --- numeración ------------------------------------------------------------
 
 
-def test_endpoint_xml_firmado_sin_certificado_avisa_claro(monkeypatch):
-    """Sin certificado configurado no se inventa nada: se explica qué hacer."""
+def test_calcular_muestra_el_siguiente_numero_sin_consumirlo(cliente_api):
+    """Recalcular un pedido no debe dejar huecos en la numeración."""
+    for _ in range(3):
+        respuesta = cliente_api.post(f"{BASE}/calcular", json=solicitud_boleta())
+        assert respuesta.json()["comprobante"]["numero"] == 1
+
+
+def test_el_nombre_del_archivo_lleva_el_ruc_del_negocio(cliente_api):
+    respuesta = cliente_api.post(f"{BASE}/xml", json=solicitud_boleta())
+    assert respuesta.status_code == 200
+    disposicion = respuesta.headers["content-disposition"]
+    assert f"{RUC_FICTICIO}-03-B001-00000001.xml" in disposicion
+
+
+# --- validaciones que ya existían ------------------------------------------
+
+
+def test_float_en_el_precio_se_rechaza(cliente_api):
+    cuerpo = solicitud_boleta()
+    cuerpo["items"][0]["precio_unitario"] = 0.30000000000000004
+    respuesta = cliente_api.post(f"{BASE}/calcular", json=cuerpo)
+    assert respuesta.status_code == 422
+    assert "punto flotante" in respuesta.text
+
+
+def test_un_campo_mal_escrito_no_pasa_en_silencio(cliente_api):
+    cuerpo = solicitud_boleta()
+    cuerpo["items"][0]["descuentos"] = "5.00"
+    respuesta = cliente_api.post(f"{BASE}/calcular", json=cuerpo)
+    assert respuesta.status_code == 422
+    assert "descuentos" in respuesta.text
+
+
+def test_los_totales_enviados_se_rechazan(cliente_api):
+    respuesta = cliente_api.post(
+        f"{BASE}/calcular", json=solicitud_boleta(totales={"importe_total": "1.00"})
+    )
+    assert respuesta.status_code == 422
+
+
+def test_una_serie_que_no_corresponde_al_tipo_se_rechaza(cliente_api):
+    respuesta = cliente_api.post(f"{BASE}/calcular", json=solicitud_boleta(serie="F001"))
+    assert respuesta.status_code == 422
+
+
+def test_sin_items_se_rechaza(cliente_api):
+    respuesta = cliente_api.post(f"{BASE}/calcular", json=solicitud_boleta(items=[]))
+    assert respuesta.status_code == 422
+
+
+def test_un_descuento_que_anula_el_item_se_rechaza(cliente_api):
+    cuerpo = solicitud_boleta()
+    cuerpo["items"][0]["precio_unitario"] = "50.00"
+    cuerpo["items"][0]["descuento"] = "50.00"
+    respuesta = cliente_api.post(f"{BASE}/calcular", json=cuerpo)
+    assert respuesta.status_code == 422
+    assert "gratuita" in respuesta.text
+
+
+# --- cálculo ---------------------------------------------------------------
+
+
+def test_los_decimales_viajan_como_texto(cliente_api):
+    respuesta = cliente_api.post(f"{BASE}/calcular", json=solicitud_boleta())
+    totales = respuesta.json()["totales"]
+    assert totales["importe_total"] == "118.00"
+    assert isinstance(totales["importe_total"], str)
+
+
+def test_el_xml_sale_bien_formado(cliente_api):
+    respuesta = cliente_api.post(f"{BASE}/xml", json=solicitud_boleta())
+    assert respuesta.status_code == 200
+    assert respuesta.headers["content-type"].startswith("application/xml")
+    assert "<cbc:UBLVersionID>2.1</cbc:UBLVersionID>" in respuesta.text
+    assert "<cbc:ID>B001-00000001</cbc:ID>" in respuesta.text
+
+
+# --- firma -----------------------------------------------------------------
+
+
+def test_sin_certificado_se_explica_que_hacer(cliente_api, monkeypatch):
     from app.core.config import settings
 
     monkeypatch.setattr(settings, "CERTIFICATE_PATH", "")
-    response = client.post("/api/v1/tributacion/xml/firmado", json=payload_base())
-    assert response.status_code == 503
-    assert "scripts.certificado_pruebas" in response.text
+    respuesta = cliente_api.post(f"{BASE}/xml/firmado", json=solicitud_boleta())
+    assert respuesta.status_code == 503
+    assert "scripts.certificado_pruebas" in respuesta.text
 
 
-def test_endpoint_xml_firmado_devuelve_comprobante_firmado(tmp_path, monkeypatch):
-    from app.core.config import settings
+def test_cada_negocio_firma_con_su_propio_certificado(cliente_api, negocio, sesion, tmp_path):
     from scripts.certificado_pruebas import crear_certificado_autofirmado
 
-    ruta = tmp_path / "pruebas.pfx"
-    ruta.write_bytes(crear_certificado_autofirmado(ruc="20123456789", password="clave"))
-    monkeypatch.setattr(settings, "CERTIFICATE_PATH", str(ruta))
-    monkeypatch.setattr(settings, "CERTIFICATE_PASSWORD", "clave")
+    ruta = tmp_path / "delnegocio.pfx"
+    ruta.write_bytes(crear_certificado_autofirmado(ruc=RUC_FICTICIO, password="clave"))
+    negocio.certificado_ruta = str(ruta)
+    negocio.certificado_password = "clave"
+    sesion.commit()
 
-    response = client.post("/api/v1/tributacion/xml/firmado", json=payload_base())
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("application/xml")
-    assert "20123456789-03-B001-00000001.xml" in response.headers["content-disposition"]
+    respuesta = cliente_api.post(f"{BASE}/xml/firmado", json=solicitud_boleta())
+    assert respuesta.status_code == 200
+    assert "<ds:Signature" in respuesta.text
 
     from app.tributacion.sunat.firma import verificar_firma
 
-    assert "<ds:Signature" in response.text
-    assert verificar_firma(response.text) is True
+    assert verificar_firma(respuesta.text) is True

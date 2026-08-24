@@ -354,7 +354,7 @@ La suite normal no toca la red: las respuestas de SUNAT se simulan. El envío re
 está marcado aparte y se ejecuta a propósito:
 
 ```bash
-pytest            # 232 pruebas, sin red
+pytest            # 260 pruebas, sin red
 pytest -m beta    # 3 envíos reales a e-beta.sunat.gob.pe
 ```
 
@@ -443,6 +443,63 @@ de generación, no la de las boletas: esas van en `cbc:ReferenceDate`.
 
 El puente con la caja es `LineaResumen.desde_comprobante()`: reutiliza los totales que
 el motor ya calculó para imprimir el ticket, sin recalcular nada.
+
+
+## Multiempresa: cada negocio es un inquilino
+
+MINAT atiende a varios negocios sobre **una sola aplicación y una sola base de
+datos**. El chifa, la bodega y la pollería corren el mismo código con distinta
+configuración. El *segmento* (`restaurante`, `bodega`, …) es un dato del negocio,
+nunca una rama del código: si alguna vez hay que bifurcar por segmento, algo se hizo
+mal.
+
+### La petición ya no dice quién emite
+
+Antes el RUC del emisor llegaba en el cuerpo del JSON, así que cualquiera podía emitir
+a nombre de cualquier empresa. Ahora:
+
+```
+Authorization: Bearer minat_...
+```
+
+De esa llave sale el negocio, y del negocio salen el **emisor**, el
+**establecimiento**, el **certificado** y las **credenciales SOL**. Por eso la entrada
+es `SolicitudComprobante` y no `Comprobante`: la caja aporta qué se vendió y a quién;
+todo lo demás lo pone MINAT.
+
+La llave se guarda solo como huella SHA-256. Si el negocio la pierde, se emite otra.
+
+### Alta de un negocio
+
+```bash
+python -m scripts.alta_negocio --ruc 20123456789     --razon-social "CHIFA CUATRO DRAGONES SAC"     --direccion "Jr. Lima 123" --ubigeo 210101     --departamento PUNO --provincia PUNO --distrito PUNO     --establecimiento 0001 --segmento restaurante
+```
+
+Imprime la llave **una sola vez**.
+
+### El correlativo, que es donde se rompen los sistemas
+
+El número ya no viaja en la petición: lo reserva MINAT contra la base. La reserva es
+un **UPDATE atómico**, no un `leer, sumar uno, guardar`:
+
+```sql
+UPDATE series SET ultimo_numero = ultimo_numero + 1
+WHERE negocio_id = ? AND tipo = ? AND serie = ?
+RETURNING ultimo_numero
+```
+
+Hay una prueba que lanza **20 cobros en paralelo** sobre la misma serie y exige 20
+números distintos y consecutivos. Una implementación ingenua falla ahí; esta no.
+
+Dos decisiones deliberadas:
+
+- **El número se consume aunque el envío falle.** Un hueco en la numeración SUNAT lo
+  admite; un duplicado lo rechaza.
+- **`/calcular` y `/xml` no consumen numeración.** Muestran el número que *tocaría*,
+  para que recalcular un pedido no deje huecos.
+
+Y para migrar un negocio que venía de otro proveedor, `fijar_correlativo` continúa la
+numeración donde la dejaron: si allá quedó en la 247, aquí sigue en la 248.
 
 ## Fuentes oficiales
 
