@@ -70,6 +70,7 @@ Con el servidor activo:
 | GET    | `/`                             | Información general del API        |
 | GET    | `/api/v1/health`                | Estado del servicio                |
 | POST   | `/api/v1/tributacion/calcular`  | Cálculo tributario de un comprobante (desarrollo) |
+| POST   | `/api/v1/tributacion/xml`       | XML UBL 2.1 del comprobante, sin firmar           |
 
 ## Motor tributario
 
@@ -133,3 +134,50 @@ validación de línea, pero la decisión debe revisarse explícitamente al gener
 - Nunca commitear `.env`, certificados ni credenciales SUNAT.
 - Los certificados van en `storage/certificates/` (excluido de Git).
 - `.env.example` contiene solo valores de ejemplo.
+
+
+## XML UBL 2.1 (Hito 3)
+
+Módulo `app/tributacion/sunat/` — convierte un `ComprobanteCalculado` en el XML que
+espera SUNAT. **No firma**: deja `ext:UBLExtensions` vacío, que es exactamente donde
+el Hito 4 insertará `ds:Signature`.
+
+Todo lo transcrito proviene de la *Guía de Elaboración de Documentos XML - Boleta
+Electrónica UBL 2.1* (SUNAT, v1.0, mayo 2017) y del Anexo N.° 8 "Catálogo de códigos".
+No hay ningún código inventado.
+
+- **`catalogos.py`** — namespaces, URIs de catálogo y el mapeo afectación → tributo
+  (catálogo 05): gravado `1000/IGV/VAT`, exonerado `9997/EXO/VAT`, inafecto
+  `9998/INA/FRE`, exportación `9995/EXP/FRE`.
+- **`numero_letras.py`** — leyenda 1000 (catálogo 52). Reproduce el ejemplo de la
+  guía: `1858.59` → `SON MIL OCHOCIENTOS CINCUENTA Y OCHO CON 59/100 SOLES`. Falla si
+  la leyenda excede los 100 caracteres de `cbc:Note` (an..100).
+- **`xml_builder.py`** — construye el árbol siguiendo el **orden literal** del ejemplo
+  oficial; UBL es sensible al orden y un elemento fuera de secuencia invalida el XSD.
+  Hay un test que fija esa secuencia completa.
+
+Nombre de archivo SUNAT: `RUC-TipoDocumento-Serie-Correlativo.xml`, por ejemplo
+`20123456789-03-B001-00000001.xml`.
+
+### Decisiones tomadas y por qué
+
+- **Encoding UTF-8.** El ejemplo de la guía de 2017 declara `ISO-8859-1`. MINAT emite
+  UTF-8, que es lo que usan las implementaciones actuales y no se rompe con caracteres
+  fuera de Latin-1. Confirmar contra SUNAT beta en el Hito 5.
+- **Correlativo con 8 dígitos** en `cbc:ID` (`B001-00000001`), siguiendo el formato
+  `NNNNNNNN` de la tabla normativa. El ejemplo de la guía muestra `BC01-3652` sin
+  rellenar; la tabla manda.
+- **`cbc:AllowanceTotalAmount` siempre en 0.00.** Es el total de descuentos *globales*
+  del comprobante. Los descuentos por ítem viajan en cada
+  `cac:InvoiceLine/cac:AllowanceCharge`; en el propio ejemplo oficial una boleta con
+  5% de descuento por línea declara `AllowanceTotalAmount` en 0.00. MINAT todavía no
+  tiene descuento global.
+- **`cbc:TaxableAmount` a nivel de línea**, presente en el ejemplo de la sección 40 de
+  la guía aunque el ejemplo resumido del anexo lo omita.
+
+### Pendiente de verificar antes de producción
+
+La letra de categoría de `cac:TaxCategory/cbc:ID` (UN/ECE 5305) está confirmada en la
+guía **solo para gravado** (`S`). Los valores `E` (exonerado), `O` (inafecto) y `G`
+(exportación) provienen de la semántica UN/ECE 5305 y del uso estándar del mercado
+peruano. Se confirman contra SUNAT beta en el Hito 5.

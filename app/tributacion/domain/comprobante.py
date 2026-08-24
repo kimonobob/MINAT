@@ -8,7 +8,7 @@ from app.tributacion.domain.documentos import (
     validar_serie_comprobante,
 )
 from app.tributacion.domain.empresa import EmpresaEmisora, Establecimiento
-from app.tributacion.domain.enums import Moneda, TipoComprobante
+from app.tributacion.domain.enums import Moneda, TipoComprobante, TipoOperacion
 from app.tributacion.domain.item import ComprobanteItem, ItemCalculado
 from app.tributacion.domain.tiempo import fecha_emision_peru, hora_emision_peru
 from app.tributacion.domain.totales import ComprobanteTotales
@@ -31,6 +31,8 @@ class Comprobante(BaseModel):
     fecha_emision: date = Field(default_factory=fecha_emision_peru)
     hora_emision: time = Field(default_factory=hora_emision_peru)
     moneda: Moneda = Moneda.PEN
+    # cbc:ProfileID en el XML UBL 2.1 (catálogo 51).
+    tipo_operacion: TipoOperacion = TipoOperacion.VENTA_INTERNA
     emisor: EmpresaEmisora
     establecimiento: Establecimiento
     cliente: Cliente

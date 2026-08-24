@@ -66,6 +66,7 @@ class TaxCalculator:
             codigo=item.codigo,
             descripcion=item.descripcion,
             unidad_medida=item.unidad_medida,
+            codigo_sunat=item.codigo_sunat,
             cantidad=item.cantidad,
             precio_unitario=item.precio_unitario,
             valor_unitario=valor_unitario,

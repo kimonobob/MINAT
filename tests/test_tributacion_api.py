@@ -116,3 +116,20 @@ def test_endpoint_rechaza_descuento_que_anula_el_item():
     response = client.post("/api/v1/tributacion/calcular", json=payload)
     assert response.status_code == 422
     assert "gratuita" in response.text
+
+
+def test_endpoint_xml_devuelve_ubl_firmable():
+    response = client.post("/api/v1/tributacion/xml", json=payload_base())
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("application/xml")
+    assert "20123456789-03-B001-00000001.xml" in response.headers["content-disposition"]
+    cuerpo = response.text
+    assert cuerpo.startswith('<?xml version="1.0" encoding="UTF-8" standalone="no"?>')
+    assert "<cbc:UBLVersionID>2.1</cbc:UBLVersionID>" in cuerpo
+    assert "<cbc:ID>B001-00000001</cbc:ID>" in cuerpo
+
+
+def test_endpoint_xml_rechaza_comprobante_invalido():
+    payload = payload_base()
+    payload["serie"] = "F001"
+    assert client.post("/api/v1/tributacion/xml", json=payload).status_code == 422

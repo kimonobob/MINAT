@@ -23,6 +23,8 @@ class ComprobanteItem(BaseModel):
     afectacion_igv: TipoAfectacionIGV
     tasa_igv: ImporteDecimal = Field(default=Decimal("18.00"), gt=0, le=100)
     descuento: ImporteDecimal = Field(default=CERO, ge=0)
+    # Código de producto SUNAT/UNSPSC (cac:CommodityClassification). Opcional.
+    codigo_sunat: str | None = None
 
     @property
     def importe_bruto(self) -> Decimal:
@@ -57,6 +59,7 @@ class ItemCalculado(BaseModel):
     codigo: str
     descripcion: str
     unidad_medida: UnidadMedida
+    codigo_sunat: str | None
     cantidad: Decimal
     precio_unitario: Decimal
     valor_unitario: Decimal

@@ -50,3 +50,14 @@ class UnidadMedida(str, Enum):
     ZZ = "ZZ"
     KGM = "KGM"
     LTR = "LTR"
+
+
+class TipoOperacion(str, Enum):
+    """Catálogo 51 SUNAT: tipo de operación (cbc:ProfileID).
+
+    Solo se incluye el código verificado en la guía oficial de la boleta
+    (ejemplo 1.4.A). El resto del catálogo se irá agregando conforme se
+    confirme cada código contra SUNAT; no se inventan valores.
+    """
+
+    VENTA_INTERNA = "0101"

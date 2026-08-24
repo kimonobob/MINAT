@@ -1,0 +1,366 @@
+"""Generación del XML UBL 2.1 de la boleta/factura electrónica.
+
+El orden de los elementos sigue literalmente el ejemplo oficial de la guía
+SUNAT (sección 1.4.A de la guía de la boleta): UBL es sensible al orden y un
+elemento fuera de secuencia invalida el documento contra el XSD.
+
+Este módulo NO firma. Deja el contenedor ext:UBLExtensions vacío, que es donde
+el Hito 4 insertará la firma digital ds:Signature.
+"""
+
+from decimal import Decimal
+from xml.etree import ElementTree as ET
+
+from app.tributacion.domain.comprobante import ComprobanteCalculado
+from app.tributacion.domain.enums import TipoAfectacionIGV
+from app.tributacion.domain.item import ItemCalculado
+from app.tributacion.sunat import catalogos as cat
+from app.tributacion.sunat.numero_letras import monto_en_letras
+
+ID_FIRMA = "SignatureMINAT"
+_DECIMALES_UNITARIOS = 10
+
+_BASE_POR_AFECTACION = {
+    TipoAfectacionIGV.GRAVADO: "total_gravado",
+    TipoAfectacionIGV.EXONERADO: "total_exonerado",
+    TipoAfectacionIGV.INAFECTO: "total_inafecto",
+    TipoAfectacionIGV.EXPORTACION: "total_exportacion",
+}
+
+
+def _registrar_prefijos() -> None:
+    ET.register_namespace("", cat.NS_INVOICE)
+    ET.register_namespace("cac", cat.NS_CAC)
+    ET.register_namespace("cbc", cat.NS_CBC)
+    ET.register_namespace("ext", cat.NS_EXT)
+    ET.register_namespace("ds", cat.NS_DS)
+
+
+def _sin_vacios(atributos: dict) -> dict:
+    return {clave: valor for clave, valor in atributos.items() if valor is not None}
+
+
+def _cbc(padre: ET.Element, nombre: str, texto: str | None = None, **atributos) -> ET.Element:
+    elemento = ET.SubElement(padre, f"{{{cat.NS_CBC}}}{nombre}", _sin_vacios(atributos))
+    if texto is not None:
+        elemento.text = texto
+    return elemento
+
+
+def _cac(padre: ET.Element, nombre: str) -> ET.Element:
+    return ET.SubElement(padre, f"{{{cat.NS_CAC}}}{nombre}")
+
+
+def importe(valor: Decimal) -> str:
+    """Formato n(12,2): siempre dos decimales."""
+    return f"{valor:.2f}"
+
+
+def cifra_unitaria(valor: Decimal) -> str:
+    """Formato n(12,10): hasta 10 decimales, conservando siempre dos.
+
+    Se recortan los ceros sobrantes pero nunca por debajo de dos decimales:
+    un importe monetario se escribe "30.00", no "30".
+    """
+    texto = f"{valor:.{_DECIMALES_UNITARIOS}f}"
+    entero, _, decimales = texto.partition(".")
+    decimales = decimales.rstrip("0").ljust(2, "0")
+    return f"{entero}.{decimales}"
+
+
+def numeracion(calculado: ComprobanteCalculado) -> str:
+    """cbc:ID del documento: serie y correlativo de 8 dígitos."""
+    comprobante = calculado.comprobante
+    return f"{comprobante.serie}-{comprobante.numero:08d}"
+
+
+def nombre_archivo(calculado: ComprobanteCalculado) -> str:
+    """Nomenclatura SUNAT: RUC-TipoDocumento-Serie-Correlativo.xml"""
+    comprobante = calculado.comprobante
+    return (
+        f"{comprobante.emisor.ruc}-{comprobante.tipo.value}-"
+        f"{comprobante.serie}-{comprobante.numero:08d}.xml"
+    )
+
+
+class UBLInvoiceBuilder:
+    """Construye el árbol XML UBL 2.1 de un comprobante ya calculado."""
+
+    def construir(self, calculado: ComprobanteCalculado) -> ET.Element:
+        _registrar_prefijos()
+        comprobante = calculado.comprobante
+        moneda = comprobante.moneda.value
+
+        raiz = ET.Element(f"{{{cat.NS_INVOICE}}}Invoice", dict(cat.NS_DECORATIVOS))
+
+        self._extensiones(raiz)
+        _cbc(raiz, "UBLVersionID", cat.UBL_VERSION_ID)
+        _cbc(raiz, "CustomizationID", cat.CUSTOMIZATION_ID)
+        _cbc(
+            raiz,
+            "ProfileID",
+            comprobante.tipo_operacion.value,
+            schemeName=cat.LISTA_TIPO_OPERACION,
+            schemeAgencyName=cat.AGENCIA_SUNAT,
+            schemeURI=cat.URI_CATALOGO_TIPO_OPERACION,
+        )
+        _cbc(raiz, "ID", numeracion(calculado))
+        _cbc(raiz, "IssueDate", comprobante.fecha_emision.isoformat())
+        _cbc(raiz, "IssueTime", comprobante.hora_emision.isoformat())
+        _cbc(
+            raiz,
+            "InvoiceTypeCode",
+            comprobante.tipo.value,
+            listAgencyName=cat.AGENCIA_SUNAT,
+            listName=cat.LISTA_TIPO_DOCUMENTO,
+            listURI=cat.URI_CATALOGO_01,
+        )
+        _cbc(
+            raiz,
+            "Note",
+            monto_en_letras(calculado.totales.importe_total, comprobante.moneda),
+            languageLocaleID=cat.LEYENDA_MONTO_EN_LETRAS,
+        )
+        _cbc(
+            raiz,
+            "DocumentCurrencyCode",
+            moneda,
+            listID=cat.MONEDA_LISTA_ID,
+            listName=cat.MONEDA_LISTA_NOMBRE,
+            listAgencyName=cat.AGENCIA_UNECE,
+        )
+
+        self._firma(raiz, calculado)
+        self._emisor(raiz, calculado)
+        self._adquirente(raiz, calculado)
+        self._impuestos_documento(raiz, calculado, moneda)
+        self._totales(raiz, calculado, moneda)
+        for orden, item in enumerate(calculado.items, start=1):
+            self._linea(raiz, orden, item, moneda)
+
+        return raiz
+
+    def _extensiones(self, raiz: ET.Element) -> None:
+        """Contenedor vacío donde el Hito 4 colocará ds:Signature."""
+        extensiones = ET.SubElement(raiz, f"{{{cat.NS_EXT}}}UBLExtensions")
+        extension = ET.SubElement(extensiones, f"{{{cat.NS_EXT}}}UBLExtension")
+        ET.SubElement(extension, f"{{{cat.NS_EXT}}}ExtensionContent")
+
+    def _firma(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
+        emisor = calculado.comprobante.emisor
+        firma = _cac(raiz, "Signature")
+        _cbc(firma, "ID", ID_FIRMA)
+        signatario = _cac(firma, "SignatoryParty")
+        identificacion = _cac(signatario, "PartyIdentification")
+        _cbc(identificacion, "ID", emisor.ruc)
+        nombre = _cac(signatario, "PartyName")
+        _cbc(nombre, "Name", emisor.razon_social)
+        adjunto = _cac(firma, "DigitalSignatureAttachment")
+        referencia = _cac(adjunto, "ExternalReference")
+        _cbc(referencia, "URI", f"#{ID_FIRMA}")
+
+    def _emisor(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
+        comprobante = calculado.comprobante
+        emisor = comprobante.emisor
+        proveedor = _cac(raiz, "AccountingSupplierParty")
+        parte = _cac(proveedor, "Party")
+        nombre_parte = _cac(parte, "PartyName")
+        _cbc(nombre_parte, "Name", emisor.nombre_comercial or emisor.razon_social)
+
+        esquema = _cac(parte, "PartyTaxScheme")
+        _cbc(esquema, "RegistrationName", emisor.razon_social)
+        _cbc(
+            esquema,
+            "CompanyID",
+            emisor.ruc,
+            schemeID="6",
+            schemeName=cat.LISTA_DOCUMENTO_IDENTIDAD,
+            schemeAgencyName=cat.AGENCIA_SUNAT,
+            schemeURI=cat.URI_CATALOGO_06,
+        )
+        direccion = _cac(esquema, "RegistrationAddress")
+        _cbc(direccion, "AddressTypeCode", comprobante.establecimiento.codigo)
+        tributo = _cac(esquema, "TaxScheme")
+        _cbc(tributo, "ID", "-")
+
+    def _adquirente(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
+        cliente = calculado.comprobante.cliente
+        adquirente = _cac(raiz, "AccountingCustomerParty")
+        parte = _cac(adquirente, "Party")
+        esquema = _cac(parte, "PartyTaxScheme")
+        _cbc(esquema, "RegistrationName", cliente.nombre_razon_social)
+        _cbc(
+            esquema,
+            "CompanyID",
+            cliente.numero_documento,
+            schemeID=cliente.tipo_documento.value,
+            schemeName=cat.LISTA_DOCUMENTO_IDENTIDAD,
+            schemeAgencyName=cat.AGENCIA_SUNAT,
+            schemeURI=cat.URI_CATALOGO_06,
+        )
+        tributo = _cac(esquema, "TaxScheme")
+        _cbc(tributo, "ID", "-")
+
+    def _impuestos_documento(
+        self, raiz: ET.Element, calculado: ComprobanteCalculado, moneda: str
+    ) -> None:
+        totales = calculado.totales
+        total = _cac(raiz, "TaxTotal")
+        _cbc(total, "TaxAmount", importe(totales.total_igv), currencyID=moneda)
+
+        for afectacion, campo in _BASE_POR_AFECTACION.items():
+            base = getattr(totales, campo)
+            if base <= 0:
+                continue
+            tributo = cat.TRIBUTO_POR_AFECTACION[afectacion]
+            impuesto = (
+                totales.total_igv
+                if afectacion == TipoAfectacionIGV.GRAVADO
+                else Decimal("0.00")
+            )
+            subtotal = _cac(total, "TaxSubtotal")
+            _cbc(subtotal, "TaxableAmount", importe(base), currencyID=moneda)
+            _cbc(subtotal, "TaxAmount", importe(impuesto), currencyID=moneda)
+            categoria = _cac(subtotal, "TaxCategory")
+            _cbc(
+                categoria,
+                "ID",
+                tributo.categoria,
+                schemeID=cat.ESQUEMA_CATEGORIA_IMPUESTO,
+                schemeName=cat.NOMBRE_CATEGORIA_IMPUESTO,
+                schemeAgencyName=cat.AGENCIA_UNECE,
+            )
+            self._esquema_tributo(categoria, tributo)
+
+    def _esquema_tributo(self, categoria: ET.Element, tributo: cat.TributoUBL) -> None:
+        esquema = _cac(categoria, "TaxScheme")
+        _cbc(
+            esquema,
+            "ID",
+            tributo.codigo,
+            schemeID=cat.ESQUEMA_TRIBUTO,
+            schemeName=cat.NOMBRE_ESQUEMA_TRIBUTO,
+            schemeAgencyName=cat.AGENCIA_UNECE,
+        )
+        _cbc(esquema, "Name", tributo.nombre)
+        _cbc(esquema, "TaxTypeCode", tributo.codigo_internacional)
+
+    def _totales(
+        self, raiz: ET.Element, calculado: ComprobanteCalculado, moneda: str
+    ) -> None:
+        totales = calculado.totales
+        legal = _cac(raiz, "LegalMonetaryTotal")
+        _cbc(
+            legal, "LineExtensionAmount", importe(totales.total_valor_venta), currencyID=moneda
+        )
+        _cbc(
+            legal, "TaxInclusiveAmount", importe(totales.total_precio_venta), currencyID=moneda
+        )
+        # cbc:AllowanceTotalAmount es el total de descuentos GLOBALES del
+        # comprobante (cac:AllowanceCharge a nivel documento). Los descuentos
+        # por ítem viajan en cada cac:InvoiceLine/cac:AllowanceCharge y no se
+        # suman aquí: en el ejemplo oficial de la guía, una boleta con 5% de
+        # descuento por línea declara AllowanceTotalAmount en 0.00.
+        # MINAT aún no tiene descuento global, por eso es siempre cero.
+        _cbc(legal, "AllowanceTotalAmount", importe(Decimal("0.00")), currencyID=moneda)
+        _cbc(legal, "PayableAmount", importe(totales.importe_total), currencyID=moneda)
+
+    def _linea(
+        self, raiz: ET.Element, orden: int, item: ItemCalculado, moneda: str
+    ) -> None:
+        linea = _cac(raiz, "InvoiceLine")
+        _cbc(linea, "ID", str(orden))
+        _cbc(
+            linea,
+            "InvoicedQuantity",
+            cifra_unitaria(item.cantidad),
+            unitCode=item.unidad_medida.value,
+            unitCodeListID=cat.UNIDAD_LISTA,
+            unitCodeListAgencyName=cat.AGENCIA_UNECE,
+        )
+        _cbc(linea, "LineExtensionAmount", importe(item.valor_venta), currencyID=moneda)
+
+        referencia = _cac(linea, "PricingReference")
+        alternativo = _cac(referencia, "AlternativeConditionPrice")
+        _cbc(
+            alternativo,
+            "PriceAmount",
+            cifra_unitaria(item.precio_unitario),
+            currencyID=moneda,
+        )
+        _cbc(
+            alternativo,
+            "PriceTypeCode",
+            cat.PRECIO_UNITARIO_CON_IGV,
+            listName=cat.LISTA_TIPO_PRECIO,
+            listAgencyName=cat.AGENCIA_SUNAT,
+            listURI=cat.URI_CATALOGO_16,
+        )
+
+        if item.descuento_valor_venta > 0:
+            cargo = _cac(linea, "AllowanceCharge")
+            _cbc(cargo, "ChargeIndicator", "false")
+            _cbc(cargo, "Amount", importe(item.descuento_valor_venta), currencyID=moneda)
+
+        tributo = cat.TRIBUTO_POR_AFECTACION[item.afectacion_igv]
+        total = _cac(linea, "TaxTotal")
+        _cbc(total, "TaxAmount", importe(item.igv), currencyID=moneda)
+        subtotal = _cac(total, "TaxSubtotal")
+        _cbc(subtotal, "TaxableAmount", importe(item.valor_venta), currencyID=moneda)
+        _cbc(subtotal, "TaxAmount", importe(item.igv), currencyID=moneda)
+        categoria = _cac(subtotal, "TaxCategory")
+        _cbc(
+            categoria,
+            "ID",
+            tributo.categoria,
+            schemeID=cat.ESQUEMA_CATEGORIA_IMPUESTO,
+            schemeName=cat.NOMBRE_CATEGORIA_IMPUESTO,
+            schemeAgencyName=cat.AGENCIA_UNECE,
+        )
+        _cbc(categoria, "Percent", importe(item.tasa_igv))
+        _cbc(
+            categoria,
+            "TaxExemptionReasonCode",
+            item.afectacion_igv.value,
+            listAgencyName=cat.AGENCIA_SUNAT,
+            listName=cat.LISTA_AFECTACION_IGV,
+            listURI=cat.URI_CATALOGO_07,
+        )
+        self._esquema_tributo(categoria, tributo)
+
+        detalle = _cac(linea, "Item")
+        _cbc(detalle, "Description", item.descripcion)
+        identificacion = _cac(detalle, "SellersItemIdentification")
+        _cbc(identificacion, "ID", item.codigo)
+        if item.codigo_sunat:
+            clasificacion = _cac(detalle, "CommodityClassification")
+            _cbc(
+                clasificacion,
+                "ItemClassificationCode",
+                item.codigo_sunat,
+                listID="UNSPSC",
+                listAgencyName="GS1 US",
+                listName="Item Classification",
+            )
+
+        precio = _cac(linea, "Price")
+        _cbc(precio, "PriceAmount", cifra_unitaria(item.valor_unitario), currencyID=moneda)
+
+
+def generar_xml(calculado: ComprobanteCalculado) -> str:
+    """Devuelve el XML UBL 2.1 del comprobante como texto."""
+    raiz = UBLInvoiceBuilder().construir(calculado)
+    ET.indent(raiz, space="  ")
+    cuerpo = ET.tostring(raiz, encoding="unicode")
+    return f'<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n{cuerpo}\n'
+
+
+__all__ = [
+    "UBLInvoiceBuilder",
+    "generar_xml",
+    "nombre_archivo",
+    "numeracion",
+    "importe",
+    "cifra_unitaria",
+    "ID_FIRMA",
+]
