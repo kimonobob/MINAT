@@ -4,12 +4,32 @@ from enum import Enum
 class TipoComprobante(str, Enum):
     """Catálogo 01 SUNAT: tipos de comprobante (subconjunto inicial).
 
-    Preparado para incorporar posteriormente nota de crédito (07),
-    nota de débito (08) y otros códigos del catálogo.
+    Preparado para incorporar posteriormente la nota de débito (08) y otros
+    códigos del catálogo.
     """
 
     FACTURA = "01"
     BOLETA = "03"
+    NOTA_CREDITO = "07"
+
+
+class TipoNotaCredito(str, Enum):
+    """Catálogo 09 SUNAT: por qué se emite la nota de crédito.
+
+    Un comprobante electrónico aceptado no se borra ni se corrige: se emite
+    una nota de crédito que lo referencia y dice qué le pasó. El motivo no
+    es decorativo —SUNAT valida que sea coherente con el documento— y en un
+    restaurante el 99% de los casos es el 01: la operación no ocurrió.
+    """
+
+    ANULACION_OPERACION = "01"
+    ANULACION_ERROR_RUC = "02"
+    CORRECCION_DESCRIPCION = "03"
+    DESCUENTO_GLOBAL = "04"
+    DESCUENTO_POR_ITEM = "05"
+    DEVOLUCION_TOTAL = "06"
+    DEVOLUCION_POR_ITEM = "07"
+    OTROS_CONCEPTOS = "10"
 
 
 class Moneda(str, Enum):

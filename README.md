@@ -94,7 +94,8 @@ Con el servidor activo:
 Módulo `app/tributacion/` — modelo interno independiente de SUNAT, funciona y se prueba sin Internet.
 
 - **Tipos de comprobante**: códigos SUNAT catálogo 01 (`01` Factura, `03` Boleta). Serie electrónica `F###` / `B###`; la factura exige cliente con RUC.
-- **Afectación IGV**: catálogo 07 (`10` gravado, `20` exonerado, `30` inafecto, `40` exportación). Siempre explícita por ítem; la tasa IGV es configurable por ítem (por defecto `18.00`).
+- **Afectación IGV**: catálogo 07 (`10` gravado, `20` exonerado, `30` inafecto, `40` exportación). Siempre explícita por ítem. Ojo: ese `10` es el código de afectación, no un porcentaje.
+- **Tasa de IGV**: configurable, en dos niveles. Cada negocio tiene la suya (`negocios.tasa_igv`, `18.00` al darse de alta) y la aplica a todo lo que emite; un ítem puede traer su propia `tasa_igv` y entonces manda el ítem. La cambia el operador —no la caja— con `PUT /api/v1/maestro/negocios/{ruc}/tasa-igv`, y solo rige para lo que se emita desde ese momento.
 - **Decimal siempre**: ningún importe usa `float`. Entradas como `"30.00"`, cálculos con precisión completa y redondeo final centralizado en `domain/money.py` (`0.01`, `ROUND_HALF_UP`). Los precios unitarios son **precio final con impuestos**: MINAT deriva base e IGV en el backend (`TaxCalculator`), nunca confía en totales externos.
 - **Endpoint de prueba**: `POST /api/v1/tributacion/calcular` recibe el borrador del comprobante (emisor, establecimiento, cliente e ítems) y devuelve ítems detallados (valor de venta, IGV) más totales acumulados por tipo de operación. Los Decimals se serializan como string.
 

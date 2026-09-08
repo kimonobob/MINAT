@@ -1,3 +1,13 @@
 # Herramientas de desarrollo (no necesarias en produccion)
 -r requirements.txt
 ruff>=0.6.0
+
+# Para verificar que el QR de la representacion impresa se LEE, no solo se dibuja.
+zxing-cpp>=2.2.0
+pillow>=10.0.0
+
+# Empaquetar MINAT como app de escritorio (despliegue/construir_escritorio.py).
+# Son herramientas de construcción, no del servidor: este no las importa.
+pyinstaller>=6.0
+pywebview>=6.0
+pillow>=10.0

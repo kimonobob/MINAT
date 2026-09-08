@@ -1,0 +1,57 @@
+# HTTPS para MINAT, con certificado automático.
+#
+# Caddy y no nginx por una razón concreta: pide y renueva solo el
+# certificado de Let's Encrypt. Un certificado TLS vencido deja a todos los
+# locales sin poder emitir, y es exactamente la clase de cosa que se olvida
+# — como el certificado tributario, pero peor, porque cae de golpe.
+#
+# Uso:
+#   1. Apunta tu dominio (A/AAAA) a la IP del servidor.
+#   2. Cambia minat.tudominio.pe por el tuyo, acá abajo.
+#   3. sudo caddy run --config /etc/caddy/Caddyfile
+#      (o: sudo systemctl reload caddy)
+#
+# Y en el .env de MINAT:
+#   APP_HOST=127.0.0.1      <- solo Caddy le habla; nadie entra directo
+#   APP_PROXY=true          <- para que la IP real llegue al registro
+
+minat.tudominio.pe {
+	# El certificado se pide solo. Pon un correo para los avisos de
+	# vencimiento de Let's Encrypt.
+	tls tu-correo@ejemplo.com
+
+	encode gzip
+
+	# MINAT escucha solo en localhost: a internet solo llega por acá.
+	reverse_proxy 127.0.0.1:8000 {
+		# Sin esto, el registro de accesos anotaría siempre la IP de
+		# Caddy en vez de la de quien llamó.
+		header_up X-Real-IP {remote_host}
+	}
+
+	# Cabeceras de seguridad. La primera es la que importa: le dice al
+	# navegador que a este dominio no se entra por HTTP nunca más, ni
+	# aunque alguien escriba la dirección a mano.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "same-origin"
+		-Server
+	}
+
+	log {
+		output file /var/log/caddy/minat.log
+		format json
+	}
+}
+
+# Si algún día sirves el POS de un local desde otro subdominio, va igual:
+#
+# caja.chifa.tudominio.pe {
+# 	tls tu-correo@ejemplo.com
+# 	reverse_proxy 127.0.0.1:8000
+# }
+#
+# Ojo: si el POS queda en OTRO dominio que la API, vuelve a hacer falta
+# CORS. Sirviéndolo desde /local del mismo dominio, no.

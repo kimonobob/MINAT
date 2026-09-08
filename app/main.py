@@ -1,20 +1,81 @@
-from fastapi import FastAPI
+from pathlib import Path
 
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from app.api.routes.central import router as central_router
 from app.api.routes.health import router as health_router
+from app.api.routes.maestro import router as maestro_router
 from app.api.routes.panel import router as panel_router
+from app.api.routes.sesion import router as sesion_router
 from app.api.routes.tributacion import router as tributacion_router
+from app.central.reportero import durante_el_servicio
 from app.core.config import settings
 from app.core.database import crear_tablas
+from app.core.registro import configurar, obtener
+
+# Direcciones de red privada: 127.x, localhost, 10.x, 192.168.x y 172.16-31.x.
+# Es donde vive el sistema de un local; nada de esto es alcanzable desde
+# internet.
+_RED_LOCAL = (
+    r"^http://("
+    r"localhost"
+    r"|127(\.\d{1,3}){3}"
+    r"|10(\.\d{1,3}){3}"
+    r"|192\.168(\.\d{1,3}){2}"
+    r"|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2}"
+    r")(:\d+)?$"
+)
+
+
+def _permitir_al_local(application: FastAPI) -> None:
+    """Deja que el sistema del local llame a la API desde el navegador.
+
+    El POS del chifa es otra página, en otro puerto: para el navegador es un
+    tercero, y sin esto ni siquiera llega a mandar la llave —el preflight
+    muere antes—. Con esto puede emitir desde su propia caja.
+
+    No se habilita `allow_credentials`: MINAT autentica con la cabecera
+    `Authorization`, no con cookies. Sin cookies de por medio, una página
+    cualquiera que apunte acá no tiene con qué autenticarse, aunque el
+    navegador la deje hablar.
+    """
+    origenes = settings.origenes
+    regex = _RED_LOCAL if settings.MINAT_ORIGENES_RED_LOCAL else None
+    if not origenes and regex is None:
+        return
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=origenes,
+        allow_origin_regex=regex,
+        allow_methods=["GET", "POST", "PUT"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+
+registro = obtener("arranque")
 
 
 def create_app() -> FastAPI:
+    configurar()
     crear_tablas()
 
     application = FastAPI(
         title="MINAT API",
         description=settings.APP_DESCRIPTION,
         version=settings.APP_VERSION,
-        debug=settings.APP_DEBUG,
+        debug=settings.debug_efectivo,
+        # La documentación interactiva describe entera la superficie del
+        # API, incluidos el panel maestro y el central. Autenticar sigue
+        # siendo obligatorio, pero en un servidor público es un mapa
+        # gratis: se sirve solo en desarrollo.
+        docs_url="/docs" if settings.es_desarrollo else None,
+        redoc_url="/redoc" if settings.es_desarrollo else None,
+        openapi_url="/openapi.json" if settings.es_desarrollo else None,
+        # El reportero vive mientras viva el servicio: arranca con él y se
+        # apaga con él. Si no hay central configurado, no se crea nada.
+        lifespan=durante_el_servicio,
     )
 
     @application.get("/", tags=["General"])
@@ -25,11 +86,50 @@ def create_app() -> FastAPI:
             "version": settings.APP_VERSION,
         }
 
+    _permitir_al_local(application)
+
+    application.include_router(sesion_router, prefix="/api/v1")
     application.include_router(health_router, prefix="/api/v1")
     application.include_router(tributacion_router, prefix="/api/v1")
     application.include_router(panel_router, prefix="/api/v1")
+    application.include_router(maestro_router, prefix="/api/v1")
+    application.include_router(central_router, prefix="/api/v1")
+
+    # La consola se sirve desde el mismo origen que la API a propósito: así
+    # el navegador no necesita CORS y la llave de administración nunca viaja
+    # a un tercero. La página no lleva la llave dentro; la pide y la guarda
+    # en el navegador de quien opera.
+    web = Path(__file__).parent / "web"
+    for nombre in ("consola", "caja", "central", "marca"):
+        carpeta = web / nombre
+        if carpeta.is_dir():
+            application.mount(f"/{nombre}", StaticFiles(directory=carpeta, html=True), name=nombre)
+
+    _montar_el_pos_del_local(application)
 
     return application
+
+
+def _montar_el_pos_del_local(application: FastAPI) -> None:
+    """Sirve el sistema del local desde MINAT, si hay uno configurado.
+
+    Queda en `/local` y comparte origen con la API, que es lo que hace que
+    su caja pueda emitir sin CORS y sin que haya que decirle en qué
+    dirección vive MINAT.
+
+    No se copia nada: se sirve la carpeta que indique `MINAT_POS_RUTA`. El
+    sistema del local sigue siendo su propio proyecto, con su repositorio;
+    MINAT solo le presta la puerta.
+    """
+    if not settings.MINAT_POS_RUTA:
+        return
+    carpeta = Path(settings.MINAT_POS_RUTA).expanduser()
+    if not carpeta.is_dir():
+        # Un POS mal configurado no puede tumbar la facturación de nadie:
+        # se avisa y MINAT sigue sirviendo su API igual.
+        registro.warning("MINAT_POS_RUTA no es una carpeta: %s", carpeta)
+        return
+    application.mount("/local", StaticFiles(directory=carpeta, html=True), name="local")
 
 
 app = create_app()

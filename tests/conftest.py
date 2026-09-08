@@ -115,18 +115,40 @@ def comprobante_factory(empresa, establecimiento):
 # --- base de datos y negocio autenticado -----------------------------------
 
 
+@pytest.fixture(autouse=True)
+def sin_servicios_externos(monkeypatch):
+    """Las pruebas no salen a internet, aunque el .env tenga proveedores.
+
+    Sin esto una prueba pasa o falla segun lo que haya configurado la
+    maquina donde corre —y la que descubrio esto fue justamente una que
+    esperaba «no hay servicio de tipo de cambio» y se encontro con uno real
+    respondiendo. Quien necesite un proveedor, lo pone en su prueba.
+    """
+    from app.core.config import settings
+
+    # Por patron y no por lista: la lista escrita a mano ya se quedo corta
+    # una vez —al agregar el DNI— y la prueba se fue a internet sin que
+    # nadie lo notara hasta que fallo por un motivo equivocado.
+    for ajuste in type(settings).model_fields:
+        if ajuste.endswith(("_API_URL", "_API_TOKEN")):
+            monkeypatch.setattr(settings, ajuste, "")
+
+
 @pytest.fixture
 def sesion(tmp_path, monkeypatch):
     """Base de datos limpia por prueba, en un archivo temporal."""
     from sqlalchemy import create_engine
     from sqlalchemy.orm import sessionmaker
 
-    from app.core.database import Base
+    from app.core.database import Base, registrar_modelos
 
     motor = create_engine(
         f"sqlite:///{tmp_path / 'prueba.db'}", connect_args={"check_same_thread": False}
     )
-    from app.negocios import modelos  # noqa: F401  (registra las tablas)
+    # Todos los modelos, no una lista escrita a mano: una tabla nueva que
+    # alguien olvide agregar acá se convierte en una prueba que falla por
+    # un motivo que no tiene nada que ver con lo que prueba.
+    registrar_modelos()
 
     Base.metadata.create_all(bind=motor)
     Fabrica = sessionmaker(bind=motor, autoflush=False, expire_on_commit=False)

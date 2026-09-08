@@ -1,0 +1,137 @@
+"""Empaqueta MINAT en un solo .exe con su propia ventana. Doble clic y app.
+
+    python -m despliegue.construir_escritorio
+
+Deja `dist/MINAT.exe`: el intérprete, todas las librerías, las páginas de la
+consola y el motor de ventana, todo dentro. En la PC del negocio no se
+instala Python ni nada — se copia el .exe y se abre como cualquier programa.
+
+Cada bandera tapa un fallo concreto:
+
+- `--windowed`: sin ventana negra. Es lo que convierte esto en una app y no
+  en «un servidor con una consola detrás».
+- `--icon`: el quipu de la marca en la barra de tareas y el explorador.
+- `--add-data app/web`: las páginas de la consola NO son código; sin esto el
+  .exe abre una ventana en blanco.
+- `--add-data minat.ico`: el ícono también se usa DENTRO, para la ventana.
+- `--collect-all webview`: pywebview trae archivos y DLLs del motor de
+  ventana que el empaquetador no ve solos; sin ellos la ventana no abre.
+- `--collect-all clr_loader` + pythonnet: el puente con el WebView2 de
+  Windows. Es la pieza que dibuja la ventana en Windows 10 y 11.
+- `--collect-submodules uvicorn` / `app`: lo que se carga por nombre en
+  tiempo de ejecución y el empaquetador no rastrea.
+
+Construye para el sistema donde se corre: en Windows da un .exe de Windows.
+No se puede generar el de Windows desde otro sistema —límite de PyInstaller—
+y para un local peruano el Windows es justo lo que hace falta.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+
+
+def _ruta_del_chifa() -> Path | None:
+    """Dónde está el sistema del local, para empaquetarlo DENTRO del .exe.
+
+    Así el .exe funciona recién copiado a otra PC: trae la interfaz adentro
+    y no depende de una carpeta que solo existe en la máquina de desarrollo.
+    Se toma de MINAT_POS_RUTA (entorno o .env) y, si no, del vecino `chifaa`.
+    """
+    candidatos = [os.environ.get("MINAT_POS_RUTA")]
+    env = RAIZ / ".env"
+    if env.exists():
+        for linea in env.read_text(encoding="utf-8", errors="replace").splitlines():
+            if linea.strip().startswith("MINAT_POS_RUTA="):
+                candidatos.append(linea.split("=", 1)[1].strip())
+    candidatos.append(str(RAIZ.parent / "chifaa"))
+    for c in candidatos:
+        if c and Path(c).expanduser().is_dir():
+            return Path(c).expanduser()
+    return None
+
+
+def main() -> int:
+    if sys.platform != "win32":
+        print("Aviso: la ventana nativa es para Windows. En otro sistema el .exe")
+        print("se construye pero la ventana puede no comportarse igual.\n")
+
+    sep = ";" if sys.platform == "win32" else ":"
+    web = RAIZ / "app" / "web"
+    icono = RAIZ / "despliegue" / "minat.ico"
+
+    if not icono.is_file():
+        print("Falta el ícono; generándolo…")
+        from despliegue.icono import generar
+
+        generar(icono)
+
+    chifa = _ruta_del_chifa()
+    interfaz_arg: list[str] = []
+    if chifa:
+        # Viaja como "interfaz" dentro del .exe; el arranque la copia a
+        # MINAT-datos/interfaz en la PC nueva. Ver escritorio_app.
+        interfaz_arg = ["--add-data", f"{chifa}{sep}interfaz"]
+        print(f"Empaquetando la interfaz del local desde: {chifa}")
+    else:
+        print("AVISO: no encontré la carpeta del chifa; el .exe saldrá SIN interfaz.")
+        print("       Pon MINAT_POS_RUTA en el .env o deja 'chifaa' junto al proyecto.")
+
+    orden = [
+        sys.executable,
+        "-m",
+        "PyInstaller",
+        "--noconfirm",
+        "--clean",
+        "--onefile",
+        "--name",
+        "MINAT",
+        "--windowed",
+        "--icon",
+        str(icono),
+        "--add-data",
+        f"{web}{sep}app/web",
+        "--add-data",
+        f"{icono}{sep}.",
+        *interfaz_arg,
+        "--collect-all",
+        "webview",
+        "--collect-all",
+        "httpx",
+        "--collect-all",
+        "certifi",
+        "--collect-all",
+        "clr_loader",
+        "--collect-submodules",
+        "uvicorn",
+        "--collect-submodules",
+        "app",
+        "--collect-all",
+        "cryptography",
+        "--hidden-import",
+        "clr",
+        str(RAIZ / "despliegue" / "escritorio_app.py"),
+    ]
+
+    print("Construyendo MINAT.exe (ventana nativa) — un par de minutos…\n")
+    resultado = subprocess.run(orden, cwd=RAIZ)
+    if resultado.returncode != 0:
+        print("\nLa construcción falló. Revisa el detalle de arriba.")
+        return resultado.returncode
+
+    exe = RAIZ / "dist" / ("MINAT.exe" if sys.platform == "win32" else "MINAT")
+    print("\n" + "=" * 58)
+    print("Listo:", exe)
+    print("Doble clic y se abre la ventana de MINAT. Sin consola.")
+    print("Al lado se crea MINAT-datos: esa carpeta es la que se respalda.")
+    print("=" * 58)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -27,6 +27,9 @@ storage/cdr/*
 storage/pdf/*
 !storage/pdf/.gitkeep
 
+# Llaves de acceso de los negocios de prueba: se muestran una sola vez.
+storage/llaves_prueba.json
+
 # Certificados y llaves privadas: jamas al repositorio.
 storage/certificates/*
 !storage/certificates/.gitkeep
@@ -35,3 +38,23 @@ storage/certificates/*
 .vscode/
 .DS_Store
 Thumbs.db
+storage/admin_key.txt
+
+# Copias de la base local antes de un cambio de esquema.
+data/archivo/
+
+# Empaquetado de escritorio
+dist/
+build/
+*.spec
+MINAT-datos/
+despliegue/minat.ico
+
+# La clave privada que firma las licencias: JAMAS al repo ni al .exe.
+secretos-licencias/
+
+# El instalador compilado (artefacto grande, se genera con Inno Setup).
+despliegue/salida/
+
+# Paquetes de actualización generados (artefactos).
+release-*/

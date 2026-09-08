@@ -1,0 +1,177 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   MINAT · sistema de marca «Quipu»
+
+   Antes del papel, el Perú llevaba sus cuentas con cuerdas y nudos, y esa
+   cuenta valía. MINAT hace lo mismo con boletas y facturas: cuando SUNAT
+   acepta, el nudo queda hecho.
+
+   Cinco colores, un rol cada uno. Ninguno hace dos trabajos y no entra un
+   sexto:
+
+     Cordel      la tinta            #06110E
+     Jade        estructura          #0B4A3F
+     Nudo        confirma            #4EC49F
+     Lana        respira             #F2EFE6
+     Cochinilla  rechaza — y nada más  #9E1B32
+
+   La cochinilla es el tinte rojo que el Perú exporta desde antes de la
+   Colonia. Acá tiene un permiso y uno solo: decir «rechazado». Si empieza
+   a aparecer en botones o adornos, deja de significar eso y el sistema
+   pierde la única señal que no se puede confundir.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* --- los cinco --- */
+  --cordel:      #06110e;
+  --jade:        #0b4a3f;
+  --nudo:        #4ec49f;
+  --lana:        #f2efe6;
+  --cochinilla:  #9e1b32;
+
+  /* --- derivados de trabajo ---
+     Salen de los cinco, no son colores nuevos: son el mismo hilo más
+     claro o más apagado, para que la interfaz respire sin ampliar la
+     paleta. */
+  --jade-claro:   #2f6b5c;
+  --jade-tenue:   #eef5f2;
+  --nudo-tenue:   #e7f6f0;
+  --coch-claro:   #e0526a;   /* la cochinilla sobre fondo oscuro */
+  --coch-tenue:   #fbeced;
+
+  /* El oro del cordel: espera. Ni confirma ni rechaza — está en camino.
+     Es el único acento fuera de los cinco y existe porque «pendiente» no
+     se puede decir con jade sin mentir. */
+  --espera:       #c8a94e;
+  --espera-tenue: #fbf4e2;
+
+  /* --- superficies y tinta --- */
+  --fondo:     #e8ebea;
+  --papel:     #ffffff;
+  --papel-2:   #fafbfb;
+  --linea:     #e6eae9;
+  --linea-firme: #dfe4e2;
+
+  --tinta:     #141a19;
+  --tinta-2:   #5a6a67;
+  --tinta-3:   #8d9a97;
+
+  /* --- tipografía ---
+     Familjen Grotesk para lo que se lee, Chivo Mono para lo que se cuenta:
+     folios, importes, RUC, horas. Todo lo que es una cifra o un código va
+     en mono, porque en una columna de números la alineación es información.
+
+     Las familias del sistema van detrás como respaldo: si el local se
+     queda sin internet —que pasa— la pantalla sigue siendo legible. */
+  --letra:  'Familjen Grotesk', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --cifra:  'Chivo Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+
+  --radio:   9px;
+  --radio-s: 6px;
+  --sombra:  0 1px 2px rgba(6, 17, 14, .05), 0 6px 18px rgba(6, 17, 14, .04);
+}
+
+/* ── base ───────────────────────────────────────────────────────────── */
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--fondo);
+  color: var(--tinta);
+  font-family: var(--letra);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Titular: Familjen 700 con el tracking cerrado un 3%. Es lo que le da al
+   nombre la compacidad de un sello y no de un texto. */
+.m-titular {
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: var(--cordel);
+}
+
+.m-seccion {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--cordel);
+}
+
+/* Etiqueta de columna o de dato: mono, pequeña, espaciada y en mayúsculas.
+   Nunca se usa para texto que haya que leer de corrido. */
+.m-etiqueta {
+  font-family: var(--cifra);
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--tinta-3);
+}
+
+.m-cifra {
+  font-family: var(--cifra);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── piezas ─────────────────────────────────────────────────────────── */
+
+.m-tarjeta {
+  background: var(--papel);
+  border-radius: var(--radio);
+  box-shadow: var(--sombra);
+  overflow: hidden;
+}
+
+.m-chip {
+  font-family: var(--cifra);
+  font-size: 11.5px;
+  background: var(--papel-2);
+  border: 1px solid var(--linea);
+  border-radius: var(--radio-s);
+  padding: 4px 9px;
+  color: var(--tinta-2);
+}
+
+.m-boton {
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--linea-firme);
+  background: var(--papel);
+  color: var(--cordel);
+  border-radius: var(--radio-s);
+  padding: 7px 14px;
+  transition: background .12s, border-color .12s;
+}
+.m-boton:hover { background: var(--jade-tenue); border-color: var(--jade-claro); }
+
+.m-boton-jade {
+  background: var(--jade);
+  border-color: var(--jade);
+  color: #fff;
+}
+.m-boton-jade:hover { background: var(--jade-claro); border-color: var(--jade-claro); }
+
+/* ── los cuatro estados de un comprobante ────────────────────────────
+   El estado se dice con el nudo, no con el color: el color acompaña. Así
+   la pantalla sigue siendo legible impresa en blanco y negro, y para
+   quien no distingue el verde del rojo. */
+
+.m-estado {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--cifra);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 3px 10px 3px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.m-estado svg { flex: none; }
+
+.m-estado--emitido   { background: var(--jade-tenue);   color: var(--jade); }
+.m-estado--enviado   { background: var(--espera-tenue); color: #8a6f1f; }
+.m-estado--aceptado  { background: var(--nudo-tenue);   color: var(--jade); }
+.m-estado--rechazado { background: var(--coch-tenue);   color: var(--cochinilla); }

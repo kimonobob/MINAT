@@ -1,0 +1,51 @@
+# MINAT como servicio en un servidor Linux (el central).
+#
+#   sudo cp minat.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now minat
+#   sudo journalctl -u minat -f        <- acá salen los avisos del registro
+#
+# Ajusta User, WorkingDirectory y la ruta del entorno virtual.
+
+[Unit]
+Description=MINAT - motor de facturacion electronica
+# La red tiene que estar lista: al arrancar consulta la base y, si esta
+# instalacion reporta a un central, sale a buscarlo.
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=minat
+Group=minat
+WorkingDirectory=/opt/minat
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=/opt/minat/.env
+ExecStart=/opt/minat/.venv/bin/python run.py
+
+# Antes de servir, comprueba que la instalacion esta en condiciones. Si
+# devuelve algo GRAVE -sin respaldo, secretos en claro, certificado
+# vencido- el servicio no arranca. Es preferible no levantar a levantar mal
+# y enterarse por un cliente.
+ExecStartPre=/opt/minat/.venv/bin/python -m scripts.revisar_produccion
+
+Restart=always
+RestartSec=5
+# Si se reinicia cinco veces en un minuto, algo esta roto de verdad y
+# reintentar solo llena el disco de registros.
+StartLimitBurst=5
+StartLimitIntervalSec=60
+
+# Endurecimiento: el servicio no necesita nada fuera de lo suyo.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+# Lo unico que escribe: la base, los XML/CDR y los respaldos.
+ReadWritePaths=/opt/minat/data /opt/minat/storage /var/backups/minat
+
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -11,6 +11,9 @@ from app.tributacion.domain.enums import TipoAfectacionIGV
 # --- Espacios de nombres del elemento raíz Invoice -------------------------
 
 NS_INVOICE = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
+# La nota de crédito no es una factura con signo cambiado: es otro documento
+# UBL, con su propio esquema y su propia raíz.
+NS_CREDIT_NOTE = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"
 NS_CAC = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
 NS_CBC = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
 NS_EXT = "urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2"
@@ -43,6 +46,7 @@ URI_CATALOGO_53 = f"{_BASE_CATALOGO}:catalogo53"  # motivo de cargo/descuento
 # La guía usa "catalogo17" en el schemeURI de cbc:ProfileID aunque el dato
 # pertenezca al catálogo 51 (tipo de operación). Se respeta el literal oficial.
 URI_CATALOGO_TIPO_OPERACION = f"{_BASE_CATALOGO}:catalogo17"
+URI_CATALOGO_09 = f"{_BASE_CATALOGO}:catalogo09"
 
 # --- Nombres de lista ------------------------------------------------------
 
@@ -52,6 +56,7 @@ AGENCIA_UNECE = "United Nations Economic Commission for Europe"
 # Valores tomados de las reglas 4252/4255/4256. Los textos largos que usa
 # el ejemplo de 2017 ("SUNAT:Identificador de...") generan observaciones.
 LISTA_TIPO_DOCUMENTO = "Tipo de Documento"
+LISTA_TIPO_NOTA_CREDITO = "Tipo de Nota de Credito"
 LISTA_TIPO_OPERACION = "SUNAT:Identificador de Tipo de Operación"
 LISTA_DOCUMENTO_IDENTIDAD = "Documento de Identidad"
 LISTA_AFECTACION_IGV = "Afectacion del IGV"
@@ -66,6 +71,10 @@ NOMBRE_ESQUEMA_TRIBUTO = "Codigo de tributos"
 UNIDAD_LISTA = "UN/ECE rec 20"
 MONEDA_LISTA_ID = "ISO 4217 Alpha"
 MONEDA_LISTA_NOMBRE = "Currency"
+
+# La moneda a la que se convierte siempre: el tributo se determina en soles
+# aunque se haya cobrado en otra cosa.
+MONEDA_NACIONAL = "PEN"
 
 # --- Catálogo 52: leyendas -------------------------------------------------
 

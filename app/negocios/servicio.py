@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.negocios.modelos import (
     CORRELATIVO_MAXIMO,
+    TASA_IGV_GENERAL,
     Negocio,
     Segmento,
     Serie,
@@ -26,6 +28,34 @@ class ErrorDeNegocio(Exception):
 
 class SerieAgotada(ErrorDeNegocio):
     """La serie llegó al último correlativo que admite SUNAT."""
+
+
+class TasaInvalida(ErrorDeNegocio):
+    """La tasa de IGV no es un porcentaje que SUNAT vaya a aceptar."""
+
+
+def normalizar_tasa_igv(valor: object) -> Decimal:
+    """Deja la tasa como un porcentaje de dos decimales, o falla.
+
+    Entra "8", "8.0", Decimal("8") y sale siempre 8.00: en el XML el
+    porcentaje es texto, y `8` y `8.00` son la misma tasa escrita de dos
+    formas. Fijar el formato acá evita que el mismo negocio emita unos
+    comprobantes con una y otros con otra.
+
+    El cero queda fuera a propósito: una venta sin IGV no es "gravada al
+    0%", es exonerada o inafecta, y eso se dice con la afectación del ítem
+    (catálogo 07), no bajando la tasa.
+    """
+    try:
+        tasa = Decimal(str(valor).strip())
+    except (InvalidOperation, AttributeError) as error:
+        raise TasaInvalida(f"La tasa de IGV no es un número: {valor!r}") from error
+    if not tasa.is_finite() or tasa <= 0 or tasa > 100:
+        raise TasaInvalida(
+            f"Tasa de IGV fuera de rango: {tasa}. Es un porcentaje mayor que 0 y hasta 100 "
+            "(la general del país es 18)."
+        )
+    return tasa.quantize(Decimal("0.01"))
 
 
 @dataclass(frozen=True)
@@ -53,6 +83,7 @@ def crear_negocio(
     nombre_comercial: str | None = None,
     segmento: Segmento = Segmento.RESTAURANTE,
     codigo_establecimiento: str = "0000",
+    tasa_igv: Decimal | str = TASA_IGV_GENERAL,
 ) -> NegocioCreado:
     """Da de alta un negocio y devuelve su llave de acceso."""
     if sesion.scalar(select(Negocio).where(Negocio.ruc == ruc)):
@@ -70,8 +101,12 @@ def crear_negocio(
         provincia=provincia,
         distrito=distrito,
         codigo_establecimiento=codigo_establecimiento,
+        tasa_igv=normalizar_tasa_igv(tasa_igv),
         llave_huella=huella(llave),
     )
+    # La huella autentica; la copia cifrada deja que MINAT le entregue al
+    # dueño su caja ya conectada, sin que él pegue la llave a mano.
+    negocio.llave = llave
     sesion.add(negocio)
     sesion.commit()
     sesion.refresh(negocio)
@@ -92,6 +127,58 @@ def autenticar(sesion: Session, llave: str) -> Negocio:
     if not negocio.activo:
         raise ErrorDeNegocio(f"El negocio {negocio.ruc} está desactivado")
     return negocio
+
+
+def rotar_llave(sesion: Session, negocio: Negocio) -> str:
+    """Le da al negocio una llave nueva y mata la anterior en el acto.
+
+    Es lo que hay que hacer cuando una llave se filtró: quedó pegada en el
+    navegador de un equipo que se vendió, se mandó por WhatsApp, se fue un
+    empleado. No hay forma de "recuperar" la vieja porque de ella solo
+    queda la huella; lo único posible es reemplazarla.
+
+    Ojo con lo que implica, y por eso el panel lo avisa antes: **todas las
+    cajas de ese negocio dejan de emitir** hasta que se les ponga la nueva.
+    Rotar a mitad de un almuerzo deja al local sin facturar.
+    """
+    llave = generar_llave()
+    negocio.llave_huella = huella(llave)
+    negocio.llave = llave  # copia cifrada, para reconectar la caja del dueño
+    sesion.commit()
+    sesion.refresh(negocio)
+    return llave
+
+
+def asignar_interfaz(sesion: Session, negocio: Negocio, clave: str | None) -> str | None:
+    """Enlaza (o desenlaza) un paquete de interfaz a un negocio.
+
+    Es lo que hace que el dueño abra "su" sistema desde MINAT: la caja, la
+    cocina y el salón que el equipo de MINAT diseñó, ya con el nombre de su
+    local. `clave` vacía o None quita el enlace y el dueño deja de ver el
+    sistema en su panel.
+    """
+    from app.negocios import interfaces
+
+    limpia = (clave or "").strip() or None
+    if limpia is not None and not interfaces.existe(limpia):
+        raise ErrorDeNegocio(f"No existe una interfaz llamada {limpia!r} en el catálogo.")
+    negocio.interfaz = limpia
+    sesion.commit()
+    sesion.refresh(negocio)
+    return negocio.interfaz
+
+
+def fijar_tasa_igv(sesion: Session, negocio: Negocio, tasa: Decimal | str) -> Decimal:
+    """Cambia la tasa con la que emite un negocio, de aquí en adelante.
+
+    No toca nada de lo ya emitido: cada comprobante guarda la tasa con la
+    que se calculó, y reescribirla haría que un documento aceptado por
+    SUNAT dejara de cuadrar con su propio XML.
+    """
+    negocio.tasa_igv = normalizar_tasa_igv(tasa)
+    sesion.commit()
+    sesion.refresh(negocio)
+    return negocio.tasa_igv
 
 
 def reservar_correlativo(
@@ -201,9 +288,13 @@ __all__ = [
     "ErrorDeNegocio",
     "NegocioCreado",
     "SerieAgotada",
+    "TasaInvalida",
     "autenticar",
     "crear_negocio",
     "fijar_correlativo",
+    "fijar_tasa_igv",
+    "normalizar_tasa_igv",
     "reservar_correlativo",
+    "rotar_llave",
     "ultimo_correlativo",
 ]

@@ -424,3 +424,100 @@ def test_un_envio_que_no_llega_queda_pendiente(cliente_api, negocio, sesion, tmp
 
     alertas = cliente_api.get(f"{BASE}/alertas").json()["alertas"]
     assert any(a["tipo"] == "envio_incompleto" for a in alertas)
+
+
+# --- qué se vendió, no solo cuánto ----------------------------------------
+#
+# El registro guardaba el importe pero no las líneas ni el XML firmado. Sin
+# las líneas no se puede reimprimir un comprobante; sin el XML no hay nada
+# que conservar ni que reenviar.
+
+
+def test_lo_emitido_guarda_sus_lineas(cliente_api, negocio, sesion, tmp_path, monkeypatch):
+    from tests.conftest import solicitud_boleta
+    from tests.test_cdr import construir_cdr
+
+    _certificar(negocio, sesion, tmp_path)
+    _sunat_responde(monkeypatch, construir_cdr("0", "La Boleta ha sido aceptada"))
+    cliente_api.post("/api/v1/tributacion/enviar", json=solicitud_boleta())
+
+    detalle = cliente_api.get(f"{BASE}/comprobantes/B001-1").json()
+    assert len(detalle["items"]) == 1
+    linea = detalle["items"][0]
+    assert linea["descripcion"] == "Lomo Saltado"
+    assert linea["importe"] == "118.00"
+    assert linea["valor_venta"] == "100.00"
+    assert linea["igv"] == "18.00"
+
+
+def test_lo_emitido_guarda_el_xml_firmado(cliente_api, negocio, sesion, tmp_path, monkeypatch):
+    import pathlib
+
+    from tests.conftest import solicitud_boleta
+    from tests.test_cdr import construir_cdr
+
+    _certificar(negocio, sesion, tmp_path)
+    _sunat_responde(monkeypatch, construir_cdr("0", "La Boleta ha sido aceptada"))
+    cuerpo = cliente_api.post("/api/v1/tributacion/enviar", json=solicitud_boleta()).json()
+
+    guardado = pathlib.Path(cuerpo["xml"]["guardado_en"])
+    assert guardado.exists()
+    contenido = guardado.read_bytes()
+    assert b"ISO-8859-1" in contenido[:120], "debe ser el archivo tal como viaja"
+    assert b"<ds:Signature" in contenido or b"Signature" in contenido
+    assert cliente_api.get(f"{BASE}/comprobantes/B001-1").json()["tiene_xml"] is True
+
+
+def test_un_envio_caido_igual_conserva_el_xml(cliente_api, negocio, sesion, tmp_path, monkeypatch):
+    """El comprobante ya existe aunque SUNAT no lo haya recibido."""
+    from app.tributacion.sunat.cliente_soap import ClienteSunat, ErrorDeEnvio
+    from tests.conftest import solicitud_boleta
+
+    _certificar(negocio, sesion, tmp_path)
+
+    def caida(self, nombre, datos):
+        raise ErrorDeEnvio("No se pudo contactar a SUNAT")
+
+    monkeypatch.setattr(ClienteSunat, "enviar_comprobante", caida)
+    cliente_api.post("/api/v1/tributacion/enviar", json=solicitud_boleta())
+
+    detalle = cliente_api.get(f"{BASE}/comprobantes/B001-1").json()
+    assert detalle["estado"] == EstadoComprobante.PENDIENTE.value
+    assert detalle["tiene_xml"] is True
+    assert detalle["tiene_cdr"] is False
+
+
+def test_la_caja_pregunta_por_sus_series_sin_simular_una_emision(cliente_api, sesion, negocio):
+    """Saber el folio que sigue no debería costar un cálculo completo."""
+    from app.negocios.servicio import fijar_correlativo
+    from app.tributacion.domain.enums import TipoComprobante
+
+    fijar_correlativo(sesion, negocio, TipoComprobante.BOLETA, "B001", 10)
+
+    cuerpo = cliente_api.get(f"{BASE}/series").json()
+    assert cuerpo["negocio"]["ruc"] == negocio.ruc
+    assert cuerpo["negocio"]["direccion"]
+    assert cuerpo["series"][0]["serie"] == "B001"
+    assert cuerpo["series"][0]["siguiente"] == "00000011"
+
+
+def test_un_negocio_solo_ve_sus_propias_series(cliente_api, sesion, negocio):
+    from app.negocios.servicio import crear_negocio, fijar_correlativo
+    from app.tributacion.domain.enums import TipoComprobante
+
+    fijar_correlativo(sesion, negocio, TipoComprobante.BOLETA, "B001", 10)
+    otro = crear_negocio(
+        sesion,
+        ruc="20987654321",
+        razon_social="BODEGA DONA ROSA",
+        direccion="Av. Puno 500",
+        ubigeo="210101",
+        departamento="PUNO",
+        provincia="PUNO",
+        distrito="PUNO",
+    )
+    cliente_api.headers.update({"Authorization": f"Bearer {otro.llave}"})
+
+    cuerpo = cliente_api.get(f"{BASE}/series").json()
+    assert cuerpo["negocio"]["ruc"] == otro.negocio.ruc
+    assert cuerpo["series"] == []

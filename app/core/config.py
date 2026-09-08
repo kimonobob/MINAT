@@ -14,7 +14,45 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     APP_DEBUG: bool = False
     APP_DESCRIPTION: str = "Motor Integrado de Negocios y Automatización Tributaria"
-    APP_VERSION: str = "0.1.0"
+    # La versión que corre esta instalación. Es contra la que el actualizador
+    # compara lo que hay publicado en GitHub para saber si hay algo nuevo.
+    APP_VERSION: str = "0.4.4"
+
+    # Dónde escucha el servicio.
+    #
+    # 127.0.0.1 es lo correcto en desarrollo y en la máquina de un local:
+    # solo se llega desde ahí. 0.0.0.0 hace falta cuando hay un proxy
+    # delante que termina el HTTPS y reparte.
+    APP_HOST: str = "127.0.0.1"
+    APP_PORT: int = 8000
+
+    # Cuántas peticiones puede atender a la vez.
+    #
+    # Las rutas de MINAT son sincrónicas: cada una ocupa un hilo del pool
+    # mientras dura. Y una emisión pasa la mayor parte de su vida
+    # **esperando a SUNAT**, sin hacer nada. Con el valor por defecto de
+    # 40, cuarenta emisiones lentas dejan al resto en cola.
+    #
+    # Subirlo es barato justamente porque esos hilos están dormidos, no
+    # calculando. No es la solución definitiva —esa es sacar la emisión a
+    # una cola de trabajos— pero corre el techo de 40 a 200 sin cambiar la
+    # arquitectura.
+    APP_HILOS: int = 200
+
+    # Cuánto se espera a SUNAT antes de darla por caída, en segundos.
+    #
+    # El manual admite hasta 60, pero un envío que tarda más de 20 casi
+    # siempre no va a volver, y mientras tanto retiene un hilo. Con veinte
+    # locales, ese detalle es la diferencia entre una demora y un servicio
+    # caído.
+    SUNAT_ESPERA: float = 20.0
+
+    # Hay un proxy delante (Caddy, nginx) que pasa X-Forwarded-For.
+    #
+    # Encenderlo SIN proxy es peor que dejarlo apagado: cualquiera podría
+    # mandar esa cabecera y escribir en el registro de accesos la dirección
+    # que se le antoje.
+    APP_PROXY: bool = False
 
     DATABASE_URL: str = "sqlite:///./data/minat.db"
 
@@ -25,6 +63,148 @@ class Settings(BaseSettings):
 
     CERTIFICATE_PATH: str = ""
     CERTIFICATE_PASSWORD: str = ""
+
+    # Llave del panel maestro. Vacía significa panel maestro apagado: nunca
+    # hay una por defecto, porque una llave por defecto es una llave pública.
+    MINAT_ADMIN_KEY: str = ""
+
+    # Desde qué páginas se puede llamar a la API con un navegador.
+    #
+    # La consola y la caja de MINAT no necesitan esto: se sirven desde el
+    # mismo origen. Hace falta para el sistema del local —el POS del chifa,
+    # que corre en su propio servidor— porque para el navegador es un
+    # tercero y sin permiso explícito no le deja ni mandar la llave.
+    #
+    # Lista separada por comas: "http://127.0.0.1:8787,http://192.168.1.50:8787"
+    MINAT_ORIGENES: str = ""
+
+    # Servicio de consulta de RUC, para llenar el alta escribiendo solo el
+    # número. SUNAT no publica una API libre; lo que hay son servicios que
+    # consultan por ti y piden token.
+    #
+    # Si la dirección lleva {ruc}, se reemplaza; si no, se agrega ?numero=.
+    # Vacío = los datos del alta se escriben a mano, que funciona igual.
+    MINAT_RUC_API_URL: str = ""
+    MINAT_RUC_API_TOKEN: str = ""
+
+    # Tipo de cambio del día, obligatorio en las facturas en dólares.
+    #
+    # Si la dirección lleva {fecha}, se reemplaza por AAAA-MM-DD; si no, se
+    # agrega ?date=. Vacío = la caja tiene que mandar `tipo_cambio` en la
+    # solicitud, porque MINAT no se inventa uno.
+    #
+    # El token cae al de RUC si no se pone: suele ser el mismo proveedor.
+    MINAT_TIPO_CAMBIO_API_URL: str = ""
+    MINAT_TIPO_CAMBIO_API_TOKEN: str = ""
+
+    # Consulta de DNI, para que la caja no teclee el nombre del cliente.
+    #
+    # Va por el servidor y no por el navegador a propósito: si la caja
+    # consultara directo, el token quedaría a la vista de cualquiera que
+    # abra las herramientas del navegador.
+    #
+    # Si la dirección lleva {dni}, se reemplaza; si no, se agrega ?numero=.
+    # Vacío = el nombre se escribe a mano, que funciona igual.
+    MINAT_DNI_API_URL: str = ""
+    MINAT_DNI_API_TOKEN: str = ""
+
+    # Llave maestra con la que se cifran los secretos de los negocios: la
+    # contraseña de su certificado y su clave SOL.
+    #
+    # Va en el ENTORNO del servidor, nunca en la base: lo que abre los
+    # secretos no puede vivir con los secretos. Sin ella MINAT funciona
+    # igual pero guarda en claro, que es aceptable cuando el certificado ya
+    # está en la misma máquina del local, y no lo es cuando un servidor
+    # aloja los de varios negocios.
+    #
+    # Genera una con:  python -m scripts.llave_maestra
+    MINAT_LLAVE_MAESTRA: str = ""
+
+    # --- MINAT Central: ver todas las instalaciones desde un sitio --------
+    #
+    # Cada local corre su propio MINAT y manda hacia AFUERA un resumen de
+    # cómo le va. Sale del local en vez de que el central entre, y por eso
+    # no hay que abrir puertos ni tocar el router de ningún negocio.
+    #
+    # Vacío = esta instalación no reporta a nadie, que es lo correcto para
+    # la máquina de desarrollo y para un local suelto.
+    MINAT_CENTRAL_URL: str = ""
+    MINAT_CENTRAL_LLAVE: str = ""
+    MINAT_CENTRAL_MINUTOS: int = 10
+
+    # Dónde se copia cada XML firmado y cada constancia, apenas se emiten.
+    #
+    # El XML es el comprobante y el CDR es la prueba de que SUNAT lo recibió;
+    # hay obligación de conservarlos, y un disco quemado se lleva la
+    # contabilidad del año. Apuntando esto a una carpeta sincronizada
+    # (OneDrive, Drive, un disco de red) el respaldo sale del local solo.
+    #
+    # Vacío = sin respaldo, y MINAT lo dice al arrancar en vez de callarse.
+    MINAT_RESPALDO_RUTA: str = ""
+
+    # Carpeta del sistema del local (su POS) para servirlo desde MINAT.
+    #
+    # Con esto el punto de venta del negocio queda en /local, en el MISMO
+    # origen que la API: se acaba el CORS, no hay una dirección que
+    # configurar en cada equipo y las tablets entran por una sola puerta.
+    #
+    # Es una ruta, no una copia: el sistema del local sigue siendo su
+    # propio proyecto. MINAT no lleva dentro el POS de ningún cliente.
+    MINAT_POS_RUTA: str = ""
+
+    # Exigir licencia (suscripción) vigente para emitir. Apagado por defecto:
+    # en beta y en desarrollo nadie paga todavía y bloquear la emisión sería
+    # dispararse en el pie. Se prende cuando MINAT pasa a ser un producto de
+    # pago; ahí, un negocio sin licencia vigente deja de emitir (bloqueo
+    # suave: sigue viendo y exportando lo suyo). Ver `app/core/licencia.py`.
+    MINAT_EXIGIR_LICENCIA: bool = False
+
+    # De qué repositorio de GitHub baja las actualizaciones ("dueño/repo").
+    # Vacío = actualizador apagado. Los paquetes van firmados con la clave de
+    # MINAT, así que aunque el repo sea público nadie puede colar código
+    # ajeno. Ver `app/core/actualizacion.py`.
+    MINAT_REPO_ACTUALIZACIONES: str = ""
+
+    # Fuente de actualizaciones por URL directa, alternativa a GitHub. Apunta
+    # a una carpeta servida por HTTP que tenga `manifiesto.json` y los
+    # archivos (interfaz.zip, MINAT.exe). Pensada para PROBAR sin GitHub: tu
+    # PC de desarrollo sirve la carpeta y el equipo la baja por la red o
+    # Tailscale. Si está puesta, tiene prioridad sobre el repositorio.
+    MINAT_ACTUALIZACION_URL: str = ""
+
+    # Ruta a la llave privada de firma, SOLO en la máquina del maestro. Si
+    # está presente, la consola puede generar códigos de activación y
+    # licencias desde el panel maestro. Vacío = se buscan las rutas por
+    # convención (ver `app/core/firma.py`); en una instalación de negocio no
+    # existe, y por eso no puede firmar nada. NUNCA va dentro del .exe.
+    MINAT_LLAVE_FIRMA: str = ""
+
+    # Las tablets del local entran por la IP del equipo, que cambia de red
+    # en red y no se puede escribir a mano una por una. Esto admite
+    # cualquier origen de red privada, que es donde vive un POS: nunca
+    # internet abierto.
+    MINAT_ORIGENES_RED_LOCAL: bool = True
+
+    @property
+    def es_desarrollo(self) -> bool:
+        return self.APP_ENV.lower().startswith("dev")
+
+    @property
+    def debug_efectivo(self) -> bool:
+        """Si el servicio muestra trazas de error al cliente.
+
+        `APP_DEBUG` solo manda en desarrollo. Fuera de ahí se ignora, y es a
+        propósito: con debug encendido, cualquier error no controlado
+        devuelve la traza con las rutas del servidor. Es la clase de detalle
+        que se queda encendido de una copia del `.env` de pruebas y nadie
+        vuelve a mirar.
+        """
+        return self.APP_DEBUG and self.es_desarrollo
+
+    @property
+    def origenes(self) -> list[str]:
+        """Los orígenes declarados, ya partidos y limpios."""
+        return [pedazo.strip() for pedazo in self.MINAT_ORIGENES.split(",") if pedazo.strip()]
 
 
 @lru_cache

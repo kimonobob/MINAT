@@ -140,12 +140,36 @@ def test_boleta_a_cliente_generico_valida(esquema_oficial, comprobante_factory):
     exigir_valido(esquema_oficial, documento_de(comprobante), "Boleta a cliente generico")
 
 
-def test_comprobante_en_dolares_valida(esquema_oficial, comprobante_factory, cliente_dni):
+def test_comprobante_en_dolares_valida(esquema_oficial, comprobante_factory, cliente_ruc):
+    """Una factura en dolares lleva el tipo de cambio, y el esquema lo acepta.
+
+    Es factura y no boleta porque una boleta en moneda extranjera no se puede
+    informar: el resumen diario va en soles. Y lleva tipo de cambio porque sin
+    el SUNAT no sabe cuanto se tributo — este caso es el que comprueba que
+    cac:PaymentExchangeRate esta donde el esquema lo espera, que es entre
+    cac:PaymentTerms y cac:TaxTotal.
+    """
+    comprobante = comprobante_factory(
+        TipoComprobante.FACTURA, "F001", cliente_ruc, [construir_item()]
+    ).model_copy(update={"moneda": Moneda.USD, "tipo_cambio": Decimal("3.756")})
+    documento = documento_de(comprobante)
+    exigir_valido(esquema_oficial, documento, "Factura en dolares")
+    cambio = documento.find(f"{{{cat.NS_CAC}}}PaymentExchangeRate")
+    assert cambio is not None, "la factura en dolares tiene que declarar el tipo de cambio"
+    assert cambio.findtext(f"{{{cat.NS_CBC}}}CalculationRate") == "3.756"
+    assert cambio.findtext(f"{{{cat.NS_CBC}}}SourceCurrencyCode") == "USD"
+    assert cambio.findtext(f"{{{cat.NS_CBC}}}TargetCurrencyCode") == "PEN"
+
+
+def test_una_venta_en_soles_no_lleva_tipo_de_cambio(
+    esquema_oficial, comprobante_factory, cliente_dni
+):
+    """No hay conversion que declarar: el bloque no debe aparecer."""
     comprobante = comprobante_factory(
         TipoComprobante.BOLETA, "B001", cliente_dni, [construir_item()]
     )
-    comprobante.moneda = Moneda.USD
-    exigir_valido(esquema_oficial, documento_de(comprobante), "Boleta en dolares")
+    documento = documento_de(comprobante)
+    assert documento.find(f"{{{cat.NS_CAC}}}PaymentExchangeRate") is None
 
 
 def test_comprobante_con_muchas_lineas_valida(esquema_oficial, comprobante_factory, cliente_dni):

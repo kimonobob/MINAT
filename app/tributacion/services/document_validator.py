@@ -2,6 +2,7 @@ from app.tributacion.domain.comprobante import Comprobante
 from app.tributacion.domain.documentos import (
     validar_cliente_para_comprobante,
     validar_serie_comprobante,
+    validar_tasa_unica,
 )
 
 
@@ -17,3 +18,4 @@ class DocumentValidator:
     def validar(self, comprobante: Comprobante) -> None:
         validar_serie_comprobante(comprobante.tipo, comprobante.serie)
         validar_cliente_para_comprobante(comprobante.tipo, comprobante.cliente.tipo_documento)
+        validar_tasa_unica(comprobante.items)

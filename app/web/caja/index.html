@@ -1,0 +1,1107 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Caja · MINAT</title>
+<style>
+/* =====================================================================
+   La caja de un chifa.
+
+   Una decisión de fondo: no hay framework ni nada que venga de internet.
+   Un local en Puno se queda sin conexión y la caja tiene que seguir
+   armando el pedido; lo único que necesita red es el envío a SUNAT.
+
+   La idea de la pantalla: el pedido se arma SOBRE el papel. No hay una
+   "vista previa" aparte — el rollo de 80 mm de la izquierda es el mismo
+   que sale impreso, y al emitir recibe ahí mismo su folio, su QR y lo
+   que respondió SUNAT. Lo que ves es lo que se entrega.
+   ===================================================================== */
+
+:root{
+  /* Laca y jade: los dos colores de un chifa, no una paleta de plantilla. */
+  --laca:      oklch(0.47 0.155 28);
+  --laca-tenue:oklch(0.95 0.022 32);
+  --jade:      oklch(0.48 0.085 168);
+  --jade-tenue:oklch(0.95 0.030 168);
+  --ambar:     oklch(0.62 0.135 68);
+  --ambar-tenue:oklch(0.96 0.045 78);
+
+  /* Neutros con una pizca de rojo: el gris puro se ve barato al lado de la laca. */
+  --fondo:   oklch(0.94 0.006 40);
+  --panel:   oklch(0.995 0.002 40);
+  --panel-2: oklch(0.972 0.004 40);
+  --linea:   oklch(0.885 0.006 40);
+  --linea-firme: oklch(0.80 0.008 40);
+  --tinta:   oklch(0.245 0.012 40);
+  --tinta-2: oklch(0.46 0.010 40);
+  --tinta-3: oklch(0.615 0.009 40);
+
+  /* El papel térmico no es blanco: tira a hueso y con poco contraste. */
+  --papel:   oklch(0.985 0.004 85);
+  --papel-tinta: oklch(0.30 0.006 60);
+
+  --ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+
+  --r: 7px;
+  --sombra: 0 1px 2px oklch(0.30 0.02 40 / .06), 0 4px 14px oklch(0.30 0.02 40 / .05);
+}
+
+*{ box-sizing:border-box; }
+html,body{ margin:0; padding:0; }
+body{
+  font-family:var(--ui); background:var(--fondo); color:var(--tinta);
+  font-size:14px; line-height:1.45; -webkit-font-smoothing:antialiased;
+}
+button,input,select{ font:inherit; color:inherit; }
+
+/* ---- estructura ---------------------------------------------------- */
+
+.cinta{
+  display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+  padding:11px 20px; background:var(--panel);
+  box-shadow:inset 0 -1px 0 var(--linea);
+  position:sticky; top:0; z-index:10;
+}
+.marca{
+  font-weight:700; letter-spacing:.14em; font-size:12px;
+  color:var(--laca); padding-right:14px; box-shadow:inset -1px 0 0 var(--linea);
+}
+.negocio{ font-weight:600; }
+.negocio small{ display:block; font-weight:400; color:var(--tinta-3); font-size:12px; }
+.cinta .der{ margin-left:auto; display:flex; align-items:center; gap:10px; }
+
+.marcador{
+  font-family:var(--mono); font-variant-numeric:tabular-nums; font-size:12px;
+  background:var(--panel-2); border-radius:5px; padding:4px 9px;
+  box-shadow:inset 0 1px 1px oklch(0.30 0.02 40 / .07);
+}
+.marcador b{ color:var(--tinta); }
+
+.tablero{
+  display:grid; grid-template-columns:342px minmax(0,1fr); gap:22px;
+  padding:22px; align-items:start; max-width:1180px; margin:0 auto;
+}
+@media (max-width:900px){ .tablero{ grid-template-columns:1fr; } }
+
+/* ---- el rollo: la pieza central ------------------------------------ */
+
+.rollo-caja{ position:sticky; top:70px; }
+
+.rollo{
+  width:302px;                    /* 80 mm a 96 ppp, el ancho real */
+  margin:0 auto;
+  background:var(--papel); color:var(--papel-tinta);
+  font-family:var(--mono); font-size:11.5px; line-height:1.5;
+  padding:16px 15px 22px;
+  box-shadow:var(--sombra);
+  position:relative;
+}
+/* El borde dentado de arriba: es papel que viene de un rollo, no una tarjeta. */
+.rollo::before{
+  content:""; position:absolute; left:0; right:0; top:-6px; height:6px;
+  background:
+    radial-gradient(circle at 5px 0, transparent 4.6px, var(--papel) 5px) 0 0/10px 6px repeat-x;
+}
+.rollo::after{
+  content:""; position:absolute; left:0; right:0; bottom:-7px; height:7px;
+  background:
+    radial-gradient(circle at 5px 7px, transparent 4.6px, var(--papel) 5px) 0 0/10px 7px repeat-x;
+}
+
+.r-centro{ text-align:center; }
+.r-emisor{ font-weight:700; font-size:12.5px; letter-spacing:.02em; }
+.r-sub{ color:oklch(0.48 0.006 60); }
+/* El logo del negocio. En papel térmico se imprime a una tinta, así que
+   se muestra igual acá: lo que se ve es lo que sale. */
+.r-logo{ max-width:70%; max-height:56px; margin:0 auto 6px; display:block;
+         filter:grayscale(1) contrast(1.7); }
+/* Su despedida, al final y después del bloque legal. */
+.r-pie{ font-size:10.5px; }
+.r-titulo{
+  margin:11px 0 3px; font-weight:700; font-size:11.5px; letter-spacing:.06em;
+}
+.r-folio{ font-size:15px; font-weight:700; letter-spacing:.04em; }
+.r-regla{ border-top:1px dashed oklch(0.66 0.008 60); margin:10px 0; }
+.r-fila{ display:flex; justify-content:space-between; gap:10px; }
+.r-fila span:last-child{ font-variant-numeric:tabular-nums; white-space:nowrap; }
+.r-art{ margin-bottom:6px; }
+.r-art .desc{ overflow-wrap:anywhere; }
+.r-nota{ color:oklch(0.52 0.03 68); font-size:10.5px; }
+.r-total{ font-weight:700; font-size:13px; }
+.r-leyenda{ margin-top:8px; font-size:10.5px; overflow-wrap:anywhere; }
+.r-hash{ font-size:9px; overflow-wrap:anywhere; color:oklch(0.46 0.006 60); }
+.r-qr{ display:flex; justify-content:center; margin:10px 0 4px; }
+.r-qr svg{ width:118px; height:118px; }
+.r-vacio{ text-align:center; color:oklch(0.62 0.008 60); padding:26px 0; font-size:11px; }
+
+.rollo-pie{
+  width:302px; margin:16px auto 0; display:flex; gap:8px;
+}
+.rollo-pie button{ flex:1; }
+
+/* ---- formularios ---------------------------------------------------- */
+
+.pila{ display:flex; flex-direction:column; gap:16px; }
+
+.tarjeta{ background:var(--panel); border-radius:var(--r); box-shadow:var(--sombra); }
+.tarjeta-cab{
+  padding:12px 16px; display:flex; align-items:baseline; gap:10px;
+  box-shadow:inset 0 -1px 0 var(--linea);
+}
+.tarjeta-tit{ font-weight:600; font-size:13px; }
+.tarjeta-nota{ color:var(--tinta-3); font-size:12px; margin-left:auto; }
+.tarjeta-cuerpo{ padding:14px 16px; }
+
+.rejilla{ display:grid; gap:10px; }
+.c2{ grid-template-columns:1fr 1fr; }
+.c3{ grid-template-columns:1fr 1fr 1fr; }
+.c-art{ grid-template-columns:96px minmax(0,1fr) 92px; }
+.c-num{ grid-template-columns:1fr 1fr 1fr 84px auto; align-items:end; }
+@media (max-width:620px){ .c2,.c3,.c-art,.c-num{ grid-template-columns:1fr; } }
+
+label{ display:block; }
+.et{ display:block; font-size:11.5px; color:var(--tinta-2); margin-bottom:4px; }
+input,select{
+  width:100%; padding:9px 10px; border:1px solid var(--linea-firme);
+  border-radius:6px; background:var(--panel); transition:border-color .12s, box-shadow .12s;
+}
+input:hover,select:hover{ border-color:var(--tinta-3); }
+input:focus,select:focus{
+  outline:none; border-color:var(--jade);
+  box-shadow:0 0 0 3px var(--jade-tenue);
+}
+input.mono{ font-family:var(--mono); font-variant-numeric:tabular-nums; }
+.ayuda{ font-size:11px; color:var(--tinta-3); margin-top:5px; }
+
+/* ---- botones -------------------------------------------------------- */
+
+button{
+  border:1px solid transparent; border-radius:6px; padding:9px 14px;
+  font-weight:500; cursor:pointer; background:var(--panel-2);
+  border-color:var(--linea-firme);
+  transition:background .12s, border-color .12s, transform .06s;
+}
+button:hover{ background:var(--panel); border-color:var(--tinta-3); }
+button:active{ transform:translateY(1px); }
+button:focus-visible{ outline:2px solid var(--jade); outline-offset:2px; }
+button[disabled]{ opacity:.5; cursor:not-allowed; transform:none; }
+.b-laca{ background:var(--laca); border-color:var(--laca); color:#fff; }
+.b-laca:hover{ background:oklch(0.42 0.155 28); border-color:oklch(0.42 0.155 28); }
+.b-jade{ background:var(--jade); border-color:var(--jade); color:#fff; }
+.b-jade:hover{ background:oklch(0.43 0.085 168); border-color:oklch(0.43 0.085 168); }
+.b-chico{ padding:5px 9px; font-size:12px; }
+
+/* ---- líneas del pedido ---------------------------------------------- */
+
+.lineas{ display:flex; flex-direction:column; }
+.linea{
+  display:grid; grid-template-columns:minmax(0,1fr) 78px 92px 32px;
+  gap:10px; align-items:center; padding:9px 16px;
+  box-shadow:inset 0 -1px 0 var(--linea);
+}
+.linea:hover{ background:var(--panel-2); }
+.linea .nom{ overflow-wrap:anywhere; }
+.linea .cod{ font-family:var(--mono); font-size:11px; color:var(--tinta-3); }
+.linea .num{ font-family:var(--mono); font-variant-numeric:tabular-nums; text-align:right; }
+.quitar{
+  border:none; background:transparent; color:var(--tinta-3);
+  padding:3px 6px; border-radius:5px; line-height:1;
+}
+.quitar:hover{ background:var(--laca-tenue); color:var(--laca); border-color:transparent; }
+.sin-lineas{ padding:20px 16px; color:var(--tinta-3); font-size:13px; }
+
+.frecuentes{ display:flex; flex-wrap:wrap; gap:6px; padding:12px 16px 2px; }
+.frec{
+  font-family:var(--mono); font-size:11.5px; padding:5px 9px;
+  background:var(--jade-tenue); border-color:transparent; color:oklch(0.34 0.06 168);
+}
+.frec:hover{ background:oklch(0.90 0.045 168); border-color:transparent; }
+
+/* ---- avisos ---------------------------------------------------------- */
+
+.aviso{
+  border-radius:var(--r); padding:13px 15px; font-size:13px;
+  box-shadow:var(--sombra); background:var(--panel);
+  border-left:3px solid var(--tinta-3);
+}
+.aviso b{ display:block; margin-bottom:3px; }
+.aviso-mal{ border-left-color:var(--laca); background:var(--laca-tenue); }
+.aviso-ok{ border-left-color:var(--jade); background:var(--jade-tenue); }
+.aviso-ojo{ border-left-color:var(--ambar); background:var(--ambar-tenue); }
+.aviso pre{
+  font-family:var(--mono); font-size:11.5px; margin:7px 0 0; white-space:pre-wrap;
+  overflow-wrap:anywhere; color:var(--tinta-2);
+}
+
+/* ---- impresión: sale el rollo y nada más ---------------------------- */
+
+@media print{
+  @page{ size:80mm auto; margin:0; }
+  body{ background:#fff; }
+  .cinta, .pila, .rollo-pie{ display:none !important; }
+  .tablero{ display:block; padding:0; max-width:none; }
+  .rollo-caja{ position:static; }
+  .rollo{
+    width:80mm; margin:0; padding:4mm 3mm 8mm; box-shadow:none;
+    background:#fff; color:#000; font-size:9.5pt;
+  }
+  .rollo::before, .rollo::after{ display:none; }
+  .r-qr svg{ width:30mm; height:30mm; }
+}
+</style>
+</head>
+<body>
+
+<div class="cinta">
+  <div class="negocio">
+    <span id="negNombre" style="font-weight:700;font-size:1.05rem">—</span>
+    <small id="negRuc">conectando…</small>
+  </div>
+  <div class="marca" style="opacity:.6;font-size:.8rem" title="Facturación con MINAT">caja · MINAT</div>
+  <div class="der">
+    <span class="marcador" id="marcaDia">hoy <b>—</b> · <b>—</b></span>
+    <span class="marcador" id="marcaSiguiente">siguiente <b>—</b></span>
+    <span class="marcador" id="marcaTasa" title="Tasa de IGV con la que emite este negocio. Se cambia desde el panel maestro.">IGV <b>—</b></span>
+    <button class="b-chico" id="btnSalir" title="Olvidar la llave en este navegador">Cambiar de negocio</button>
+  </div>
+</div>
+
+<div class="tablero">
+
+  <!-- ================= EL PAPEL ================= -->
+  <div class="rollo-caja">
+    <div class="rollo" id="rollo"></div>
+    <div class="rollo-pie">
+      <button id="btnImprimir" disabled>Imprimir</button>
+      <button id="btnTicketera" disabled title="Manda el ticket al servidor de impresión del local">Ticketera</button>
+    </div>
+  </div>
+
+  <!-- ================= LO QUE SE TECLEA ================= -->
+  <div class="pila">
+
+    <div id="avisos"></div>
+
+    <div class="tarjeta">
+      <div class="tarjeta-cab">
+        <div class="tarjeta-tit">Agregar al pedido</div>
+        <div class="tarjeta-nota">El precio va como lo paga el cliente, con IGV</div>
+      </div>
+      <div class="frecuentes" id="frecuentes"></div>
+      <div class="tarjeta-cuerpo">
+        <form id="formArticulo">
+          <div class="rejilla c-art">
+            <label><span class="et">Código</span><input class="mono" id="aCodigo" maxlength="30" placeholder="CH01" required /></label>
+            <label><span class="et">Descripción</span><input id="aDescripcion" maxlength="500" placeholder="Arroz chaufa de pollo" required /></label>
+            <label><span class="et">Unidad</span>
+              <select id="aUnidad">
+                <option value="NIU">NIU · unidad</option>
+                <option value="ZZ">ZZ · servicio</option>
+                <option value="KGM">KGM · kilogramo</option>
+                <option value="LTR">LTR · litro</option>
+              </select>
+            </label>
+          </div>
+          <div class="rejilla c-num" style="margin-top:10px">
+            <label><span class="et">Cantidad</span><input class="mono" id="aCantidad" value="1" inputmode="decimal" required /></label>
+            <label><span class="et">Precio unitario</span><input class="mono" id="aPrecio" placeholder="18.00" inputmode="decimal" required /></label>
+            <label><span class="et">Afectación</span>
+              <select id="aAfectacion">
+                <option value="10">Gravado</option>
+                <option value="20">Exonerado</option>
+                <option value="30">Inafecto</option>
+              </select>
+            </label>
+            <label><span class="et">Tasa %</span><input class="mono" id="aTasa" inputmode="decimal" title="Tasa de IGV de esta línea. Viene la del negocio; cámbiala solo si este producto va a otra tasa." /></label>
+            <button class="b-jade" type="submit">Agregar</button>
+          </div>
+          <div class="ayuda">Los importes se mandan como texto, nunca como número decimal: un float acá arrastra el error de redondeo hasta el total que SUNAT compara. La tasa viene de la configuración del negocio: cámbiala en la línea solo si ese producto va a una tasa distinta.</div>
+        </form>
+      </div>
+    </div>
+
+    <div class="tarjeta">
+      <div class="tarjeta-cab">
+        <div class="tarjeta-tit">El pedido</div>
+        <div class="tarjeta-nota" id="conteoLineas">vacío</div>
+      </div>
+      <div class="lineas" id="lineas"></div>
+    </div>
+
+    <div class="tarjeta">
+      <div class="tarjeta-cab"><div class="tarjeta-tit">A quién se le emite</div></div>
+      <div class="tarjeta-cuerpo">
+        <div class="rejilla c3">
+          <label><span class="et">Comprobante</span>
+            <select id="cTipo">
+              <option value="03">Boleta de venta</option>
+              <option value="01">Factura</option>
+            </select>
+          </label>
+          <label><span class="et">Serie</span><input class="mono" id="cSerie" value="B001" maxlength="4" /></label>
+          <label><span class="et">Documento</span>
+            <select id="cTipoDoc">
+              <option value="1">DNI</option>
+              <option value="6">RUC</option>
+              <option value="4">Carné de extranjería</option>
+              <option value="7">Pasaporte</option>
+            </select>
+          </label>
+        </div>
+        <div class="rejilla c2" style="margin-top:10px">
+          <label><span class="et">Número</span><input class="mono" id="cNumDoc" placeholder="41235678" /></label>
+          <label><span class="et">Nombre o razón social</span><input id="cNombre" placeholder="JUAN PEREZ QUISPE" /></label>
+        </div>
+        <label style="margin-top:10px; display:block"><span class="et">Observación (opcional)</span><input id="cObs" maxlength="500" placeholder="Para llevar" /></label>
+        <div class="ayuda" id="ayudaCliente">La factura exige cliente con RUC. En boleta, el nombre necesita al menos 3 caracteres: SUNAT rechaza los más cortos.</div>
+      </div>
+    </div>
+
+    <div class="tarjeta">
+      <div class="tarjeta-cuerpo" style="display:flex; gap:10px; flex-wrap:wrap">
+        <button id="btnCalcular">Ver el cálculo</button>
+        <button class="b-laca" id="btnEmitir">Emitir y enviar a SUNAT</button>
+        <button id="btnLimpiar" style="margin-left:auto">Vaciar</button>
+      </div>
+      <div class="tarjeta-cuerpo" style="padding-top:0">
+        <div class="ayuda"><b>Ver el cálculo</b> no consume numeración: muestra el número que <em>tocaría</em>. <b>Emitir</b> sí lo consume, y ahí ya no hay vuelta atrás.</div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   La caja habla con MINAT por HTTP, como cualquier otro cliente suyo.
+   No hay atajos: usa la misma llave del negocio y los mismos endpoints
+   que usaría una caja de verdad.
+   ===================================================================== */
+
+const API = '/api/v1';
+const GUARDADO = 'minat_llave_caja';
+const FRECUENTES = 'minat_frecuentes_caja';
+const TICKETERA = 'http://127.0.0.1:8788';
+
+const $ = id => document.getElementById(id);
+// '18.00' -> '18', '8.50' -> '8.5'. Para leerlo en pantalla, nunca para calcular.
+const porcentaje = t => String(Number(t)).replace(/\.0+$/, '');
+const dinero = n => 'S/' + Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+let llave = '';
+let lineas = [];
+let ultimo = null;      // el ticket ya emitido, tal como lo devolvió MINAT
+let calculado = null;   // la vista previa, sin numeración consumida
+let hayTicketera = false;
+let tasaNegocio = '';   // la tasa de IGV configurada; la manda MINAT, no se elige acá
+
+// ---- la llave del negocio -------------------------------------------
+//
+// No está en la página: se pide una vez y queda en este navegador. Es la
+// misma llave con la que emitiría el POS del local.
+
+function pedirLlave() {
+  let k = localStorage.getItem(GUARDADO) || '';
+  if (!k) {
+    k = (prompt('Llave de acceso del negocio (empieza con minat_)') || '').trim();
+    if (k) localStorage.setItem(GUARDADO, k);
+  }
+  return k;
+}
+
+/* ── A nombre de quien ─────────────────────────────────────────────────
+   El nombre del cliente lo teclea el cajero con la cola esperando, y si lo
+   escribe mal en un comprobante que SUNAT ya acepto, corregirlo cuesta una
+   nota de credito.
+
+   Se le pregunta a MINAT, que consulta al proveedor con su token y guarda
+   lo consultado. La caja nunca ve ese token: si consultara directo,
+   cualquiera que abra las herramientas del navegador se lo lleva.
+
+   Nunca bloquea el cobro. Si no hay servicio, si no responde o si el
+   documento no figura, se dice debajo del campo y el nombre se escribe a
+   mano, como siempre.                                                    */
+
+// Cuantos digitos tiene cada documento que se puede consultar. Los que no
+// estan aca -carne de extranjeria, pasaporte- no tienen padron que mirar.
+const LARGO_CONSULTABLE = { '1': 8, '6': 11 };
+const AYUDA_CLIENTE = 'La factura exige cliente con RUC. En boleta, el nombre necesita al '
+  + 'menos 3 caracteres: SUNAT rechaza los mas cortos.';
+let ultimoBuscado = '';
+
+function decirAyuda(texto) {
+  const e = $('ayudaCliente');
+  if (e) e.textContent = texto || AYUDA_CLIENTE;
+}
+
+async function buscarCliente() {
+  const tipo = $('cTipoDoc').value;
+  const largo = LARGO_CONSULTABLE[tipo];
+  const numero = $('cNumDoc').value.replace(/\D/g, '');
+
+  if (!largo || numero.length !== largo) { ultimoBuscado = ''; return; }
+  if (numero === ultimoBuscado) return;          // ya se pregunto por este
+  // No se pisa lo que el cajero escribio: si corrigio un nombre a mano hay
+  // un motivo, y esa correccion vale mas que el dato del padron.
+  if ($('cNombre').value.trim()) return;
+  ultimoBuscado = numero;
+
+  decirAyuda('Buscando a quien pertenece ese documento...');
+  let datos;
+  try {
+    datos = await api('/panel/identidad/' + tipo + '/' + numero);
+  } catch (e) {
+    decirAyuda('No se pudo consultar. Escribe el nombre a mano.');
+    return;
+  }
+
+  // Mientras se preguntaba, el cajero pudo cambiar el documento o escribir
+  // el nombre. Lo que hay en pantalla manda sobre la respuesta que llega.
+  if ($('cNumDoc').value.replace(/\D/g, '') !== numero || $('cNombre').value.trim()) return;
+
+  if (!datos.encontrado) {
+    decirAyuda((datos.motivo || 'No se encontro.') + ' Escribe el nombre a mano.');
+    return;
+  }
+  $('cNombre').value = datos.nombre;
+  decirAyuda();
+  calculado = null;
+  marcarSiguiente();
+  dibujarRollo();
+}
+
+async function api(ruta, opciones) {
+  const cfg = Object.assign({ headers: {} }, opciones || {});
+  cfg.headers = Object.assign({ Authorization: 'Bearer ' + llave }, cfg.headers);
+  if (cfg.body) cfg.headers['Content-Type'] = 'application/json';
+  const r = await fetch(API + ruta, cfg);
+  let cuerpo = null;
+  try { cuerpo = await r.json(); } catch (e) { cuerpo = null; }
+  if (!r.ok) {
+    if (r.status === 401) localStorage.removeItem(GUARDADO);
+    const e = new Error('MINAT respondió ' + r.status);
+    e.estado = r.status;
+    e.detalle = cuerpo && cuerpo.detail !== undefined ? cuerpo.detail : cuerpo;
+    throw e;
+  }
+  return cuerpo;
+}
+
+// ---- avisos ----------------------------------------------------------
+
+function limpiarAvisos() { $('avisos').innerHTML = ''; }
+
+function avisar(clase, titulo, cuerpo, crudo) {
+  const d = document.createElement('div');
+  d.className = 'aviso ' + clase;
+  d.innerHTML = '<b></b><span></span>';
+  d.querySelector('b').textContent = titulo;
+  d.querySelector('span').textContent = cuerpo || '';
+  if (crudo) {
+    const pre = document.createElement('pre');
+    pre.textContent = crudo;
+    d.appendChild(pre);
+  }
+  $('avisos').appendChild(d);
+  d.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+// Los errores de MINAT vienen en tres formas y las tres dicen algo útil:
+// texto plano (dominio), objeto con estado/codigo (rechazo de SUNAT), o
+// la lista de pydantic cuando el cuerpo no valida.
+function explicar(error) {
+  const d = error.detalle;
+  if (d === null || d === undefined) return error.message;
+  if (typeof d === 'string') return d;
+  if (Array.isArray(d)) {
+    return d.map(x => (x.loc ? x.loc.slice(1).join('.') + ': ' : '') + (x.msg || '')).join('\n');
+  }
+  if (d.estado === 'rechazado' || d.codigo) {
+    return 'SUNAT rechazó ' + (d.comprobante || '') + '\n[' + d.codigo + '] ' + (d.mensaje || d.descripcion || '');
+  }
+  return JSON.stringify(d, null, 2);
+}
+
+// ---- el pedido -------------------------------------------------------
+
+function dibujarLineas() {
+  const caja = $('lineas');
+  caja.innerHTML = '';
+  if (!lineas.length) {
+    caja.innerHTML = '<div class="sin-lineas">Todavía no hay nada. Agrega el primer plato arriba.</div>';
+    $('conteoLineas').textContent = 'vacío';
+    return;
+  }
+  lineas.forEach((l, i) => {
+    const fila = document.createElement('div');
+    fila.className = 'linea';
+    const nom = document.createElement('div');
+    nom.className = 'nom';
+    nom.innerHTML = '<div></div><div class="cod"></div>';
+    nom.children[0].textContent = l.descripcion;
+    // La tasa solo se nombra cuando no es la del negocio: repetir "18%" en
+    // cada línea de una carta entera al 18% es ruido.
+    const nota = l.afectacion_igv !== '10'
+      ? ' · sin IGV'
+      : (l.tasa_igv && porcentaje(l.tasa_igv) !== porcentaje(tasaNegocio)
+          ? ' · IGV ' + porcentaje(l.tasa_igv) + '%'
+          : '');
+    nom.children[1].textContent = l.codigo + ' · ' + l.unidad_medida + nota;
+    const cant = document.createElement('div');
+    cant.className = 'num'; cant.textContent = l.cantidad + ' ×';
+    const imp = document.createElement('div');
+    imp.className = 'num'; imp.textContent = dinero(Number(l.cantidad) * Number(l.precio_unitario));
+    const x = document.createElement('button');
+    x.className = 'quitar'; x.type = 'button'; x.textContent = '✕';
+    x.title = 'Quitar del pedido';
+    x.onclick = () => { lineas.splice(i, 1); calculado = null; dibujarLineas(); dibujarRollo(); };
+    fila.append(nom, cant, imp, x);
+    caja.appendChild(fila);
+  });
+  const n = lineas.length;
+  $('conteoLineas').textContent = n + (n === 1 ? ' artículo' : ' artículos');
+}
+
+// ---- frecuentes: memoria de este navegador, no de MINAT --------------
+
+function leerFrecuentes() {
+  try { return JSON.parse(localStorage.getItem(FRECUENTES) || '[]'); } catch (e) { return []; }
+}
+
+function recordar(art) {
+  const lista = leerFrecuentes().filter(x => x.codigo !== art.codigo);
+  lista.unshift(art);
+  localStorage.setItem(FRECUENTES, JSON.stringify(lista.slice(0, 12)));
+  dibujarFrecuentes();
+}
+
+function dibujarFrecuentes() {
+  const caja = $('frecuentes');
+  caja.innerHTML = '';
+  const lista = leerFrecuentes();
+  if (!lista.length) return;
+  lista.forEach(a => {
+    const b = document.createElement('button');
+    b.className = 'frec'; b.type = 'button';
+    b.textContent = a.codigo + ' · ' + a.descripcion.slice(0, 22) + ' · ' + a.precio_unitario;
+    b.title = 'Agregar ' + a.descripcion;
+    b.onclick = () => {
+      const tasa = a.afectacion_igv === '10' ? (a.tasa_igv || porcentaje(tasaNegocio)) : '';
+      agregar(Object.assign({}, a, { cantidad: '1', tasa_igv: tasa }));
+    };
+    caja.appendChild(b);
+  });
+}
+
+function agregar(art) {
+  lineas.push(art);
+  calculado = null;
+  dibujarLineas();
+  dibujarRollo();
+}
+
+// ---- el rollo --------------------------------------------------------
+//
+// Tres estados del mismo papel: lo que se está tecleando, lo calculado
+// (con el desglose real que devolvió el motor) y lo emitido (con folio,
+// QR y respuesta de SUNAT).
+
+function nodo(tag, clase, texto) {
+  const e = document.createElement(tag);
+  if (clase) e.className = clase;
+  if (texto !== undefined) e.textContent = texto;
+  return e;
+}
+
+function filaRollo(izq, der, clase) {
+  const f = nodo('div', 'r-fila' + (clase ? ' ' + clase : ''));
+  f.append(nodo('span', null, izq), nodo('span', null, der));
+  return f;
+}
+
+function regla(p) { p.appendChild(nodo('div', 'r-regla')); }
+
+function dibujarRollo() {
+  const p = $('rollo');
+  p.innerHTML = '';
+
+  const emisor = window._negocio;
+  const plantilla = papelDelNegocio();
+  p.style.maxWidth = plantilla.ancho_mm === 58 ? '228px' : '';
+
+  const cab = nodo('div', 'r-centro');
+  // El logo es del negocio y va primero, como en cualquier ticket.
+  if (plantilla.logo) {
+    const img = document.createElement('img');
+    img.src = plantilla.logo;
+    img.alt = '';
+    img.className = 'r-logo';
+    cab.appendChild(img);
+  }
+  cab.appendChild(nodo('div', 'r-emisor', emisor ? emisor.nombre : 'MINAT'));
+  if (emisor) {
+    if (emisor.razon_social !== emisor.nombre) {
+      cab.appendChild(nodo('div', 'r-sub', emisor.razon_social));
+    }
+    cab.appendChild(nodo('div', 'r-sub', 'RUC ' + emisor.ruc));
+    if (emisor.direccion) cab.appendChild(nodo('div', 'r-sub', emisor.direccion));
+  }
+  // Lo que el negocio quiso decir de si mismo: telefono, sucursal.
+  (plantilla.cabecera || []).forEach(l => cab.appendChild(nodo('div', 'r-sub', l)));
+  p.appendChild(cab);
+
+  if (!lineas.length && !ultimo) {
+    p.appendChild(nodo('div', 'r-vacio', 'El pedido se arma acá.\nLo que veas en este papel\nes lo que sale impreso.'));
+    return;
+  }
+
+  const doc = ultimo ? ultimo.denominacion
+    : ($('cTipo').value === '01' ? 'FACTURA ELECTRONICA' : 'BOLETA DE VENTA ELECTRONICA');
+  const tit = nodo('div', 'r-centro');
+  tit.appendChild(nodo('div', 'r-titulo', doc));
+  tit.appendChild(nodo('div', 'r-folio', ultimo
+    ? ultimo.comprobante.comprobante
+    : (calculado ? folioDe(calculado) : siguienteFolio())));
+  p.appendChild(tit);
+  regla(p);
+
+  const fecha = ultimo ? ultimo.comprobante.fecha_emision : new Date().toISOString().slice(0, 10);
+  p.appendChild(filaRollo('Fecha', fecha));
+  const nom = ultimo ? ultimo.comprobante.cliente.nombre : ($('cNombre').value || '—');
+  const doc2 = ultimo
+    ? ultimo.comprobante.cliente.numero_documento
+    : ($('cNumDoc').value || '—');
+  p.appendChild(filaRollo('Cliente', doc2));
+  const nn = nodo('div', 'r-fila');
+  nn.append(nodo('span', null, ''), nodo('span', null, nom.slice(0, 26)));
+  p.appendChild(nn);
+  regla(p);
+
+  const items = ultimo ? ultimo.comprobante.items : null;
+  if (items) {
+    items.forEach(i => {
+      const b = nodo('div', 'r-art');
+      b.appendChild(nodo('div', 'desc', i.descripcion));
+      b.appendChild(filaRollo(i.cantidad + ' x ' + i.precio_unitario, i.importe));
+      if (Number(i.descuento)) b.appendChild(nodo('div', 'r-nota', 'Descuento ' + i.descuento));
+      p.appendChild(b);
+    });
+  } else if (calculado) {
+    calculado.items.forEach(i => {
+      const b = nodo('div', 'r-art');
+      b.appendChild(nodo('div', 'desc', i.descripcion));
+      b.appendChild(filaRollo(
+        Number(i.cantidad) + ' x ' + Number(i.precio_venta_unitario).toFixed(2),
+        Number(i.importe_final).toFixed(2)));
+      p.appendChild(b);
+    });
+  } else {
+    lineas.forEach(l => {
+      const b = nodo('div', 'r-art');
+      b.appendChild(nodo('div', 'desc', l.descripcion));
+      b.appendChild(filaRollo(
+        Number(l.cantidad) + ' x ' + Number(l.precio_unitario).toFixed(2),
+        (Number(l.cantidad) * Number(l.precio_unitario)).toFixed(2)));
+      p.appendChild(b);
+    });
+  }
+  regla(p);
+
+  if (ultimo) {
+    const t = ultimo.comprobante.totales;
+    if (Number(t.gravado)) p.appendChild(filaRollo('Op. gravada', t.gravado));
+    if (Number(t.exonerado)) p.appendChild(filaRollo('Op. exonerada', t.exonerado));
+    if (Number(t.inafecto)) p.appendChild(filaRollo('Op. inafecta', t.inafecto));
+    p.appendChild(filaRollo(etiquetaIGV(ultimo.comprobante.items), t.igv));
+    p.appendChild(filaRollo('TOTAL', 'S/ ' + t.importe_total, 'r-total'));
+    p.appendChild(nodo('div', 'r-leyenda', ultimo.leyenda));
+  } else if (calculado) {
+    const t = calculado.totales;
+    if (Number(t.total_gravado)) p.appendChild(filaRollo('Op. gravada', Number(t.total_gravado).toFixed(2)));
+    if (Number(t.total_exonerado)) p.appendChild(filaRollo('Op. exonerada', Number(t.total_exonerado).toFixed(2)));
+    if (Number(t.total_inafecto)) p.appendChild(filaRollo('Op. inafecta', Number(t.total_inafecto).toFixed(2)));
+    p.appendChild(filaRollo(etiquetaIGV(calculado.items), Number(t.total_igv).toFixed(2)));
+    p.appendChild(filaRollo('TOTAL', 'S/ ' + Number(t.importe_total).toFixed(2), 'r-total'));
+  } else {
+    // Sin pasar por el motor, el papel dice el cobro y nada más: el
+    // desglose de IGV no se inventa acá, lo calcula MINAT.
+    const suma = lineas.reduce((a, l) => a + Number(l.cantidad) * Number(l.precio_unitario), 0);
+    p.appendChild(filaRollo('TOTAL', 'S/ ' + suma.toFixed(2), 'r-total'));
+    p.appendChild(nodo('div', 'r-nota', 'Sin calcular: el desglose de IGV lo hace MINAT, no esta pantalla.'));
+  }
+
+  if (ultimo && ultimo.qr && ultimo.qr.svg) {
+    regla(p);
+    const q = nodo('div', 'r-qr');
+    q.innerHTML = ultimo.qr.svg;
+    p.appendChild(q);
+    p.appendChild(nodo('div', 'r-centro r-nota', 'Representación impresa del comprobante electrónico'));
+    p.appendChild(nodo('div', 'r-hash', 'Resumen: ' + (ultimo.comprobante.hash_firma || '')));
+  }
+
+  if (ultimo) {
+    p.appendChild(nodo('div', 'r-centro r-nota',
+      'Consulta tu comprobante en sunat.gob.pe'));
+  }
+
+  // La despedida del negocio, al final y despues del bloque legal: lo suyo
+  // nunca se mete entre lo que SUNAT exige.
+  const pie = plantilla.pie || [];
+  if (pie.length) {
+    regla(p);
+    pie.forEach(l => p.appendChild(nodo('div', 'r-centro r-pie', l)));
+  }
+}
+
+/* La personalizacion del papel.
+
+   Viene con el ticket ya emitido; mientras se arma el pedido todavia no hay
+   ticket, asi que se usa la ultima conocida —la que se cargo al abrir la
+   caja— para que la vista previa no cambie de aspecto al emitir. */
+function papelDelNegocio() {
+  if (ultimo && ultimo.plantilla) window._plantilla = ultimo.plantilla;
+  return window._plantilla || { ancho_mm: 80, logo: null, cabecera: [], pie: [] };
+}
+
+// La etiqueta del IGV en el papel. Con una sola tasa se nombra —el cliente
+// tiene derecho a ver a qué tasa le cobraron—; con varias en el mismo
+// comprobante se calla, porque el total de IGV ya no corresponde a una.
+function etiquetaIGV(items) {
+  const tasas = [...new Set((items || [])
+    .filter(i => String(i.afectacion_igv) === '10')
+    .map(i => porcentaje(i.tasa_igv)))];
+  return tasas.length === 1 ? 'IGV ' + tasas[0] + '%' : 'IGV';
+}
+
+function folioDe(c) {
+  return c.comprobante.serie + '-' + String(c.comprobante.numero).padStart(8, '0');
+}
+
+// ---- armar la petición ------------------------------------------------
+
+function cuerpoSolicitud() {
+  const cuerpo = {
+    tipo: $('cTipo').value,
+    serie: $('cSerie').value.trim().toUpperCase(),
+    cliente: {
+      tipo_documento: $('cTipoDoc').value,
+      numero_documento: $('cNumDoc').value.trim(),
+      nombre_razon_social: $('cNombre').value.trim()
+    },
+    items: lineas.map(l => {
+      const item = {
+        codigo: l.codigo,
+        descripcion: l.descripcion,
+        unidad_medida: l.unidad_medida,
+        cantidad: String(l.cantidad),
+        precio_unitario: String(l.precio_unitario),
+        afectacion_igv: l.afectacion_igv
+      };
+      // Solo viaja si la línea la fijó. Omitirla no es dejarla en blanco:
+      // es decirle a MINAT que aplique la tasa del negocio, que es la que
+      // manda mientras nadie diga lo contrario.
+      if (l.afectacion_igv === '10' && l.tasa_igv) item.tasa_igv = String(l.tasa_igv);
+      return item;
+    })
+  };
+  const obs = $('cObs').value.trim();
+  if (obs) cuerpo.observaciones = obs;
+  return cuerpo;
+}
+
+function faltaAlgo() {
+  if (!lineas.length) return 'El pedido está vacío.';
+  if (!$('cNumDoc').value.trim()) return 'Falta el documento del cliente.';
+  if ($('cNombre').value.trim().length < 3) return 'El nombre del cliente necesita al menos 3 caracteres.';
+  return null;
+}
+
+// ---- acciones ---------------------------------------------------------
+
+async function calcular() {
+  limpiarAvisos();
+  const falta = faltaAlgo();
+  if (falta) return avisar('aviso-ojo', 'Todavía no', falta);
+  try {
+    calculado = await api('/tributacion/calcular', { method: 'POST', body: JSON.stringify(cuerpoSolicitud()) });
+    ultimo = null;
+    dibujarRollo();
+    avisar('aviso-ok', 'Calculado, sin emitir',
+      'Le tocaría el ' + folioDe(calculado) + '. La numeración sigue intacta hasta que emitas.');
+  } catch (e) {
+    avisar('aviso-mal', 'No se pudo calcular', '', explicar(e));
+  }
+}
+
+async function emitir() {
+  limpiarAvisos();
+  const falta = faltaAlgo();
+  if (falta) return avisar('aviso-ojo', 'Todavía no', falta);
+
+  $('btnEmitir').disabled = true;
+  $('btnEmitir').textContent = 'Firmando y enviando…';
+  try {
+    const r = await api('/tributacion/enviar', { method: 'POST', body: JSON.stringify(cuerpoSolicitud()) });
+    const folio = r.comprobante;
+    const partes = folio.split('-');
+    ultimo = await api('/panel/comprobantes/' + partes[0] + '-' + Number(partes[1]) + '/ticket');
+    calculado = null;
+    dibujarRollo();
+    $('btnImprimir').disabled = false;
+    $('btnTicketera').disabled = !hayTicketera;
+
+    const obs = (r.observaciones || []).length;
+    avisar(obs ? 'aviso-ojo' : 'aviso-ok',
+      obs ? 'SUNAT lo aceptó con observaciones' : 'SUNAT lo aceptó',
+      '[' + r.codigo + '] ' + r.descripcion + (obs ? ' · ' + obs + ' observación(es)' : ''),
+      obs ? (r.observaciones || []).map(o => o.codigo + ' — ' + o.descripcion).join('\n') : null);
+
+    lineas = [];
+    dibujarLineas();
+    await refrescarCabecera();
+  } catch (e) {
+    if (e.estado === 502) {
+      avisar('aviso-mal', 'El envío no llegó a SUNAT',
+        'El comprobante se emitió y ya consumió su número. Queda pendiente en el panel para reintentarlo.',
+        explicar(e));
+    } else {
+      avisar('aviso-mal', 'No se emitió', '', explicar(e));
+    }
+    await refrescarCabecera();
+  } finally {
+    $('btnEmitir').disabled = false;
+    $('btnEmitir').textContent = 'Emitir y enviar a SUNAT';
+  }
+}
+
+async function mandarATicketera() {
+  try {
+    const r = await fetch(TICKETERA + '/ticket', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        destino: 'caja',
+        equipo: 'MINAT caja',
+        pantalla: 'caja',
+        // Sin el ancho del rollo a proposito: eso es una propiedad de la
+        // impresora, y el servidor de impresion del local ya lo sabe —
+        // hasta avisa cuando un ticket no entra en el rollo cargado.
+        // Mandarlo desde aca seria una segunda verdad sobre lo mismo.
+        html: htmlDelRollo()
+      })
+    });
+    const d = await r.json();
+    if (d.ok) avisar('aviso-ok', 'Salió por la ticketera de caja', 'Ticket ' + d.id + '.');
+    else avisar('aviso-ojo', 'La ticketera no imprimió', d.motivo || 'sin motivo');
+  } catch (e) {
+    avisar('aviso-mal', 'No hay ticketera escuchando',
+      'El servidor de impresión del local no responde en ' + TICKETERA + '.');
+  }
+}
+
+// El ticket que viaja a la ticketera se arma aparte, con los estilos en
+// línea. Copiar el HTML de la pantalla no serviría: sus clases viven en
+// esta página, y del otro lado saldría texto plano sin formato.
+function htmlDelRollo() {
+  if (!ultimo) return '';
+  const e = ultimo.emisor, c = ultimo.comprobante, tot = c.totales;
+  const centro = 'text-align:center';
+  const entre = 'display:flex;justify-content:space-between;gap:8px';
+  const regla = '<div style="border-top:1px dashed #888;margin:7px 0"></div>';
+
+  const fila = (i, d, extra) =>
+    '<div style="' + entre + (extra || '') + '"><span>' + i + '</span><span>' + d + '</span></div>';
+
+  const articulos = c.items.map(a =>
+    '<div style="margin-bottom:5px"><div style="overflow-wrap:anywhere">' + a.descripcion + '</div>'
+    + fila(a.cantidad + ' x ' + a.precio_unitario, a.importe) + '</div>').join('');
+
+  const opcional = (etiqueta, valor) => Number(valor) ? fila(etiqueta, valor) : '';
+
+  // Lo del negocio: su logo, y las lineas que puso debajo de su nombre.
+  const suyo = ultimo.plantilla || { logo: null, cabecera: [], pie: [] };
+  const logo = suyo.logo
+    ? '<div style="' + centro + ';margin-bottom:6px"><img src="' + suyo.logo
+      + '" alt="" style="max-width:70%;max-height:60px;filter:grayscale(1) contrast(1.7)"></div>'
+    : '';
+  const lineas = ls => (ls || []).map(l => '<div>' + escapar(l) + '</div>').join('');
+
+  return '<div style="font-family:monospace;font-size:11px;line-height:1.5">'
+    + logo
+    + '<div style="' + centro + '"><b style="font-size:12.5px">'
+    + (e.nombre_comercial || e.razon_social) + '</b>'
+    + (e.nombre_comercial ? '<div>' + e.razon_social + '</div>' : '')
+    + '<div>RUC ' + e.ruc + '</div><div>' + e.direccion + ', ' + e.distrito + '</div>'
+    + lineas(suyo.cabecera) + '</div>'
+    + '<div style="' + centro + ';margin-top:9px"><b>' + ultimo.denominacion + '</b>'
+    + '<div style="font-size:14px;font-weight:700">' + c.comprobante + '</div></div>'
+    + regla
+    + fila('Fecha', c.fecha_emision)
+    + fila('Cliente', c.cliente.numero_documento)
+    + '<div style="' + entre + '"><span></span><span>' + c.cliente.nombre + '</span></div>'
+    + regla + articulos + regla
+    + opcional('Op. gravada', tot.gravado)
+    + opcional('Op. exonerada', tot.exonerado)
+    + opcional('Op. inafecta', tot.inafecto)
+    + fila(etiquetaIGV(c.items), tot.igv)
+    + fila('TOTAL', 'S/ ' + tot.importe_total, ';font-weight:700;font-size:13px')
+    + '<div style="font-size:10px;margin-top:6px">' + ultimo.leyenda + '</div>'
+    + (ultimo.qr && ultimo.qr.svg
+        ? regla + '<div style="' + centro + ';margin:8px 0">' + ultimo.qr.svg + '</div>'
+          + '<div style="' + centro + ';font-size:9px">Representación impresa del comprobante electrónico</div>'
+          + '<div style="font-size:8px;overflow-wrap:anywhere">Resumen: ' + (c.hash_firma || '') + '</div>'
+        : '')
+    + ((suyo.pie || []).length
+        ? regla + '<div style="' + centro + '">' + lineas(suyo.pie) + '</div>'
+        : '')
+    + '</div>';
+}
+
+/* El texto del negocio va a parar a HTML que se manda a la ticketera. Se
+   escapa aca aunque el servidor ya lo haya limpiado: el que arma el HTML es
+   el que tiene que escaparlo, siempre. */
+function escapar(texto) {
+  const d = document.createElement('div');
+  d.textContent = String(texto == null ? '' : texto);
+  return d.innerHTML;
+}
+
+// ---- arranque ---------------------------------------------------------
+
+async function refrescarCabecera() {
+  const [dia, datos] = await Promise.all([api('/panel/hoy'), api('/panel/series')]);
+  const n = datos.negocio;
+
+  window._negocio = {
+    nombre: n.nombre_comercial || n.razon_social,
+    razon_social: n.razon_social,
+    ruc: n.ruc,
+    direccion: n.direccion + ', ' + n.distrito
+  };
+  window._series = datos.series;
+  // La plantilla del papel, para que la vista previa se vea como el ticket
+  // real desde antes de emitir nada.
+  if (datos.plantilla) window._plantilla = datos.plantilla;
+
+  // La tasa la decide el negocio en su configuración, no la caja. Acá solo
+  // se muestra y se propone como valor de cada línea nueva.
+  tasaNegocio = n.tasa_igv || '18.00';
+  $('marcaTasa').innerHTML = 'IGV <b>' + porcentaje(tasaNegocio) + '%</b>';
+  if (!$('aTasa').value) $('aTasa').value = porcentaje(tasaNegocio);
+
+  $('negNombre').textContent = n.nombre_comercial || n.razon_social;
+  $('negRuc').textContent = 'RUC ' + n.ruc + ' · ' + n.distrito;
+  // La pestaña también lleva el nombre del negocio, no "MINAT" a secas.
+  document.title = 'Caja · ' + (n.nombre_comercial || n.razon_social);
+  $('marcaDia').innerHTML = 'hoy <b>' + dia.emitidos + '</b> · <b>' + dinero(dia.facturado) + '</b>';
+  marcarSiguiente();
+  dibujarLineas();
+  dibujarRollo();
+}
+
+// El folio que tocaría. Sale de las series del negocio, no de simular una
+// emisión: preguntar por un número no debería costar un cálculo entero.
+function siguienteFolio() {
+  const serie = $('cSerie').value.trim().toUpperCase();
+  const s = (window._series || []).find(x => x.serie === serie);
+  return s ? s.serie + '-' + s.siguiente : serie + '-????????';
+}
+
+function marcarSiguiente() {
+  $('marcaSiguiente').innerHTML = 'siguiente <b>' + siguienteFolio() + '</b>';
+}
+
+async function buscarTicketera() {
+  try {
+    const r = await fetch(TICKETERA + '/salud');
+    hayTicketera = r.ok;
+  } catch (e) { hayTicketera = false; }
+  $('btnTicketera').title = hayTicketera
+    ? 'Manda el ticket a la ticketera de caja del local'
+    : 'No hay servidor de impresión escuchando en ' + TICKETERA;
+}
+
+function conectar() {
+  llave = pedirLlave();
+  if (!llave) {
+    avisar('aviso-mal', 'Sin llave no se puede emitir',
+      'Recarga la página y pega la llave del negocio. Sale del alta: storage/llaves_prueba.json.');
+    return;
+  }
+  refrescarCabecera().catch(e => {
+    avisar('aviso-mal', 'No se pudo conectar con MINAT', '', explicar(e));
+    $('negRuc').textContent = 'sin conexión';
+  });
+  buscarTicketera();
+}
+
+$('formArticulo').addEventListener('submit', ev => {
+  ev.preventDefault();
+  const gravado = $('aAfectacion').value === '10';
+  const tasa = $('aTasa').value.trim();
+  if (gravado && !(Number(tasa) > 0)) {
+    limpiarAvisos();
+    return avisar('aviso-ojo', 'Revisa la tasa',
+      'Una línea gravada necesita una tasa mayor que cero. Si esta venta no lleva IGV, marca exonerado o inafecto.');
+  }
+  const art = {
+    codigo: $('aCodigo').value.trim().toUpperCase(),
+    descripcion: $('aDescripcion').value.trim(),
+    unidad_medida: $('aUnidad').value,
+    cantidad: $('aCantidad').value.trim(),
+    precio_unitario: $('aPrecio').value.trim(),
+    afectacion_igv: $('aAfectacion').value,
+    tasa_igv: gravado ? tasa : ''
+  };
+  agregar(art);
+  recordar({ codigo: art.codigo, descripcion: art.descripcion, unidad_medida: art.unidad_medida, precio_unitario: art.precio_unitario, afectacion_igv: art.afectacion_igv, tasa_igv: art.tasa_igv });
+  $('aCodigo').value = ''; $('aDescripcion').value = ''; $('aPrecio').value = ''; $('aCantidad').value = '1';
+  $('aCodigo').focus();
+});
+
+// Sin afectación gravada no hay tasa que aplicar: el campo se apaga en vez
+// de quedar pidiendo un número que MINAT va a ignorar.
+$('aAfectacion').addEventListener('change', () => {
+  const gravado = $('aAfectacion').value === '10';
+  $('aTasa').disabled = !gravado;
+  $('aTasa').value = gravado ? porcentaje(tasaNegocio) : '';
+});
+
+$('cTipo').addEventListener('change', () => {
+  const factura = $('cTipo').value === '01';
+  $('cSerie').value = factura ? 'F001' : 'B001';
+  if (factura) $('cTipoDoc').value = '6';
+  calculado = null;
+  dibujarRollo();
+  refrescarCabecera().catch(() => {});
+});
+['cSerie', 'cNombre', 'cNumDoc'].forEach(id => $(id).addEventListener('input', () => {
+  calculado = null; marcarSiguiente(); dibujarRollo();
+}));
+// Se busca al completar el documento, no en cada tecla: consultar a medio
+// teclear seria pagar por numeros que nadie pidio.
+$('cNumDoc').addEventListener('input', buscarCliente);
+$('cTipoDoc').addEventListener('change', () => { ultimoBuscado = ''; buscarCliente(); });
+
+$('btnCalcular').onclick = calcular;
+$('btnEmitir').onclick = emitir;
+$('btnImprimir').onclick = () => window.print();
+$('btnTicketera').onclick = mandarATicketera;
+$('btnLimpiar').onclick = () => {
+  ultimoBuscado = '';
+  decirAyuda();
+  lineas = []; calculado = null; ultimo = null;
+  $('btnImprimir').disabled = true; $('btnTicketera').disabled = true;
+  limpiarAvisos(); dibujarLineas(); dibujarRollo();
+};
+$('btnSalir').onclick = () => { localStorage.removeItem(GUARDADO); location.reload(); };
+
+dibujarLineas();
+dibujarFrecuentes();
+dibujarRollo();
+conectar();
+</script>
+</body>
+</html>

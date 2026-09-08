@@ -38,6 +38,8 @@ from xml.sax.saxutils import escape
 import httpx
 from lxml import etree
 
+from app.core.config import settings
+
 NS_SOAP = "http://schemas.xmlsoap.org/soap/envelope/"
 NS_SERVICIO = "http://service.sunat.gob.pe"
 NS_WSSE = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd"
@@ -48,7 +50,9 @@ URL_PRODUCCION = "https://e-factura.sunat.gob.pe/ol-ti-itcpfegem/billService"
 USUARIO_BETA = "MODDATOS"
 PASSWORD_BETA = "MODDATOS"
 
-TIEMPO_LIMITE = 60.0
+# Por defecto sale de la configuración: un envío que tarda más casi
+# siempre no va a volver, y mientras tanto retiene un hilo.
+TIEMPO_LIMITE = settings.SUNAT_ESPERA
 
 
 class ErrorDeEnvio(Exception):

@@ -1,0 +1,1800 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;450;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+/* ════════════════════════════════════════════════════════════════════
+   MINAT · Consola de operación
+   Dirección: instrumento de precisión, no panel de administración.
+   La profundidad la dan superficies superpuestas, no bordes por todas
+   partes. Los números mandan: mono tabular en cada cifra.
+   ════════════════════════════════════════════════════════════════════ */
+
+:root{
+  /* Neutros con sesgo jade: el gris no es gris de fábrica */
+  --bg:#eef2f1; --surface:#ffffff; --surface-2:#f7faf9; --surface-3:#e9efed;
+  --line:#dde5e3; --line-soft:#e9efed;
+  --ink:#0f1615; --ink-2:#53635f; --ink-3:#87958f;
+
+  --jade:oklch(0.46 0.075 168); --jade-ink:oklch(0.40 0.075 168);
+  --jade-bg:oklch(0.965 0.018 168); --jade-ring:oklch(0.46 0.075 168 / 0.28);
+
+  --ok:oklch(0.48 0.11 152);   --ok-bg:oklch(0.955 0.032 152);
+  --warn:oklch(0.53 0.10 78);  --warn-bg:oklch(0.96 0.032 82);
+  --err:oklch(0.51 0.16 25);   --err-bg:oklch(0.96 0.028 25);
+  --wait:oklch(0.51 0.045 245);--wait-bg:oklch(0.96 0.016 245);
+  --sop:oklch(0.55 0.11 78);   --sop-bg:oklch(0.94 0.055 82); --sop-ink:oklch(0.29 0.06 78);
+
+  /* Elevación: sombras cortas y de baja opacidad; nada de halos */
+  --e1:0 1px 2px oklch(0.30 0.02 168 / 0.05), 0 0 0 1px oklch(0.30 0.02 168 / 0.055);
+  --e2:0 2px 4px oklch(0.30 0.02 168 / 0.06), 0 8px 22px -10px oklch(0.30 0.02 168 / 0.16), 0 0 0 1px oklch(0.30 0.02 168 / 0.06);
+  --e-inset:inset 0 1px 0 oklch(1 0 0 / 0.7);
+
+  /* Escala tipográfica: 8 pasos, no 14 tamaños ad hoc */
+  --t1:10.5px; --t2:11.5px; --t3:12.5px; --t4:13.5px;
+  --t5:15px;   --t6:18px;   --t7:23px;   --t8:30px;
+
+  --r1:6px; --r2:10px; --r3:14px; --rp:999px;
+  --ease:cubic-bezier(0.22,0.61,0.24,1);
+  --fast:120ms; --med:200ms;
+
+  --sans:'IBM Plex Sans',system-ui,-apple-system,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,monospace;
+}
+
+:root[data-minat="oscuro"]{
+  --bg:#080b0b; --surface:#111716; --surface-2:#161d1c; --surface-3:#0d1312;
+  --line:#212927; --line-soft:#1a2120;
+  --ink:#e9efec; --ink-2:#9aa8a4; --ink-3:#6b7975;
+
+  --jade:oklch(0.74 0.09 168); --jade-ink:oklch(0.82 0.085 168);
+  --jade-bg:oklch(0.26 0.04 168); --jade-ring:oklch(0.74 0.09 168 / 0.32);
+
+  --ok:oklch(0.76 0.11 152);   --ok-bg:oklch(0.25 0.045 152);
+  --warn:oklch(0.80 0.10 82);  --warn-bg:oklch(0.27 0.048 82);
+  --err:oklch(0.71 0.15 25);   --err-bg:oklch(0.27 0.065 25);
+  --wait:oklch(0.76 0.05 245); --wait-bg:oklch(0.25 0.03 245);
+  --sop:oklch(0.83 0.11 82);   --sop-bg:oklch(0.31 0.07 78); --sop-ink:oklch(0.95 0.05 82);
+
+  --e1:0 1px 2px oklch(0 0 0 / 0.4), 0 0 0 1px oklch(1 0 0 / 0.05);
+  --e2:0 2px 4px oklch(0 0 0 / 0.35), 0 10px 26px -12px oklch(0 0 0 / 0.7), 0 0 0 1px oklch(1 0 0 / 0.055);
+  --e-inset:inset 0 1px 0 oklch(1 0 0 / 0.045);
+}
+
+*{box-sizing:border-box}
+
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:var(--sans); font-size:var(--t4); line-height:1.5;
+  -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+}
+
+a{color:var(--jade-ink);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:2px}
+button,input,select{font-family:inherit;font-size:inherit;color:inherit}
+
+:focus-visible{outline:2px solid var(--jade);outline-offset:2px;border-radius:3px}
+
+/* ── utilidades de datos ─────────────────────────────────────────── */
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums;font-feature-settings:"zero" 1}
+.mono{font-family:var(--mono)}
+.u-r{text-align:right}
+.u-trunc{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.u-grow{flex:1;min-width:0}
+.u-none{flex:none}
+
+.label{
+  font-size:var(--t1);font-weight:600;color:var(--ink-3);
+  letter-spacing:0.07em;text-transform:uppercase;
+}
+.muted{color:var(--ink-3)}
+.soft{color:var(--ink-2)}
+
+/* ── firma: la placa de folio ────────────────────────────────────
+   B001-00000003 es la identidad del comprobante. Se compone como
+   una placa grabada: fondo hundido, mono tabular, tracking abierto.  */
+.folio{
+  display:inline-block;
+  font-family:var(--mono);font-variant-numeric:tabular-nums;
+  font-size:var(--t3);font-weight:500;letter-spacing:0.02em;
+  color:var(--ink);
+  background:var(--surface-3);
+  border-radius:5px;padding:2px 7px;
+  box-shadow:inset 0 1px 1px oklch(0.30 0.02 168 / 0.07);
+  white-space:nowrap;
+}
+:root[data-minat="oscuro"] .folio{box-shadow:inset 0 1px 1px oklch(0 0 0 / 0.5)}
+.folio-lg{font-size:var(--t7);font-weight:600;padding:6px 13px;border-radius:9px;letter-spacing:0.01em}
+
+/* ── armazón ─────────────────────────────────────────────────────── */
+.shell{display:grid;grid-template-columns:238px minmax(0,1fr);min-height:100vh;background:var(--bg)}
+
+.side{
+  background:var(--surface);border-right:1px solid var(--line);
+  padding:20px 14px;display:flex;flex-direction:column;gap:22px;
+  position:sticky;top:0;height:100vh;
+}
+.brand{padding:0 6px}
+.brand-mark{
+  font-family:var(--mono);font-weight:600;font-size:var(--t6);
+  letter-spacing:0.20em;color:var(--jade-ink);
+}
+.brand-sub{font-size:var(--t2);color:var(--ink-3);margin-top:4px;letter-spacing:0.01em}
+
+.nav{display:flex;flex-direction:column;gap:3px}
+.nav-item{
+  position:relative;display:flex;align-items:center;gap:10px;width:100%;
+  text-align:left;padding:9px 12px;border:0;border-radius:var(--r1);
+  cursor:pointer;font-size:var(--t4);font-weight:450;
+  background:var(--nav-bg,transparent);color:var(--nav-fg,var(--ink-2));
+  transition:background var(--fast) var(--ease),color var(--fast) var(--ease);
+}
+.nav-item:hover{background:var(--surface-2);color:var(--ink)}
+.nav-dot{width:5px;height:5px;border-radius:50%;flex:none;background:var(--nav-dot,transparent);transition:background var(--fast) var(--ease)}
+.nav-badge{
+  font-family:var(--mono);font-variant-numeric:tabular-nums;
+  font-size:var(--t2);font-weight:600;border-radius:var(--rp);padding:1px 7px;
+  color:var(--badge-fg);background:var(--badge-bg);
+}
+
+.probe{
+  border-radius:var(--r2);background:var(--surface-2);
+  box-shadow:var(--e1);padding:12px 13px;
+}
+.probe-row{display:flex;align-items:center;gap:8px;margin-top:8px}
+.probe-state{font-size:var(--t3);font-weight:600;color:var(--ok)}
+.probe-note{font-size:var(--t2);color:var(--ink-3);margin-top:6px;line-height:1.45}
+
+.side-foot{margin-top:auto;display:flex;flex-direction:column;gap:13px}
+.theme-btn{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+  padding:9px 12px;border:0;border-radius:var(--r1);
+  background:var(--surface-2);box-shadow:var(--e1);
+  color:var(--ink-2);font-size:var(--t3);cursor:pointer;
+  transition:background var(--fast) var(--ease);
+}
+.theme-btn:hover{background:var(--surface-3)}
+.theme-val{font-weight:500;color:var(--ink)}
+.user{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line-soft);padding-top:13px}
+.avatar{
+  width:30px;height:30px;border-radius:8px;flex:none;
+  background:var(--jade-bg);color:var(--jade-ink);
+  display:flex;align-items:center;justify-content:center;
+  font-family:var(--mono);font-size:var(--t2);font-weight:600;
+}
+.user-name{font-size:var(--t3);font-weight:500}
+.user-role{font-size:var(--t2);color:var(--ink-3)}
+
+.main{min-width:0;display:flex;flex-direction:column}
+
+/* ── barra superior ──────────────────────────────────────────────── */
+.topbar{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:16px 28px;background:oklch(from var(--surface) l c h / 0.86);
+  backdrop-filter:saturate(1.4) blur(10px);
+  border-bottom:1px solid var(--line);
+  position:sticky;top:0;z-index:5;
+}
+.title{font-size:var(--t6);font-weight:600;letter-spacing:-0.015em;line-height:1.2}
+.subtitle{font-size:var(--t3);color:var(--ink-3);margin-top:3px}
+.clock-date{font-size:var(--t3);font-weight:500}
+.clock-note{font-size:var(--t2);color:var(--ink-3)}
+
+.mobnav{display:none;gap:7px;padding:11px 16px;border-bottom:1px solid var(--line);background:var(--surface);overflow-x:auto}
+.mobnav-btn{
+  white-space:nowrap;padding:7px 13px;border:0;border-radius:var(--rp);
+  font-size:var(--t3);font-weight:500;cursor:pointer;
+  background:var(--nav-bg,var(--surface-2));color:var(--nav-fg,var(--ink-2));
+  box-shadow:var(--e1);transition:background var(--fast) var(--ease);
+}
+
+.stage{padding:24px 28px 64px;min-width:0}
+.screen{display:flex;flex-direction:column;gap:18px;max-width:1340px}
+.screen-narrow{max-width:1180px}
+
+/* ── superficie base ─────────────────────────────────────────────── */
+.card{
+  background:var(--surface);border-radius:var(--r3);
+  box-shadow:var(--e1);overflow:hidden;
+}
+.card-head{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:14px 17px;border-bottom:1px solid var(--line-soft);
+}
+.card-title{font-size:var(--t4);font-weight:600;letter-spacing:-0.005em}
+.card-note{font-size:var(--t3);color:var(--ink-3)}
+.card-foot{padding:12px 17px;background:var(--surface-2);font-size:var(--t3);color:var(--ink-2);line-height:1.55}
+
+/* ── firma: banda de lectura (los KPI como instrumento) ──────────
+   Sin cajas ni bordes internos: una banda continua con costuras
+   finas, cifras grandes en mono tabular y unidades atenuadas.      */
+.readout{
+  display:grid;grid-template-columns:repeat(6,1fr);
+  background:var(--surface);border-radius:var(--r3);
+  box-shadow:var(--e1);overflow:hidden;
+}
+.readout-cell{
+  padding:15px 16px 17px;display:flex;flex-direction:column;gap:7px;
+  position:relative;
+}
+.readout-cell + .readout-cell::before{
+  content:"";position:absolute;left:0;top:14px;bottom:14px;width:1px;
+  background:var(--line-soft);
+}
+.readout-value{
+  font-family:var(--mono);font-variant-numeric:tabular-nums;
+  font-size:var(--t7);font-weight:500;letter-spacing:-0.03em;line-height:1;
+  color:var(--kpi,var(--ink));
+}
+.readout-note{font-size:var(--t2);color:var(--ink-3);line-height:1.4}
+
+/* ── filas de datos ──────────────────────────────────────────────── */
+.grid-head{
+  display:grid;gap:12px;padding:9px 17px;
+  background:var(--surface-2);border-bottom:1px solid var(--line-soft);
+  font-size:var(--t1);font-weight:600;color:var(--ink-3);
+  letter-spacing:0.07em;text-transform:uppercase;
+}
+.row{
+  display:grid;gap:12px;align-items:center;
+  padding:var(--pad,12px) 17px;
+  border-bottom:1px solid var(--line-soft);
+  background:var(--row-bg,transparent);
+  transition:background var(--fast) var(--ease);
+}
+.row:last-child{border-bottom:0}
+.row-link{cursor:pointer}
+.row-link:hover{background:var(--surface-2)}
+.row-link:active{background:var(--surface-3)}
+.row-title{font-size:var(--t4);font-weight:500}
+.row-sub{font-size:var(--t2);color:var(--ink-3);margin-top:2px}
+
+/* ── pastillas de estado ─────────────────────────────────────────── */
+.pill{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:3px 10px 3px 8px;border-radius:var(--rp);
+  background:var(--pill-bg);color:var(--pill-fg);
+  font-size:var(--t2);font-weight:600;white-space:nowrap;
+}
+.pill-lg{font-size:var(--t3);padding:5px 13px 5px 10px}
+.glyph{font-family:var(--mono);font-size:9px;line-height:1}
+.glyph-md{font-size:11px}
+
+/* ── botones ─────────────────────────────────────────────────────── */
+.btn{
+  padding:8px 13px;border:0;border-radius:var(--r1);
+  background:var(--surface-2);color:var(--ink);
+  box-shadow:var(--e1);
+  font-size:var(--t3);font-weight:500;cursor:pointer;
+  transition:background var(--fast) var(--ease),transform var(--fast) var(--ease),box-shadow var(--fast) var(--ease);
+}
+.btn:hover{background:var(--surface-3)}
+.btn:active{transform:translateY(1px);box-shadow:none}
+.btn-quiet{color:var(--ink-2)}
+.btn-sm{padding:6px 11px;font-size:var(--t3)}
+.btn-primary{
+  background:var(--jade);color:#fff;
+  box-shadow:0 1px 2px var(--jade-ring),var(--e-inset);
+}
+.btn-primary:hover{background:var(--jade-ink)}
+.btn-support{background:var(--sop-bg);color:var(--sop-ink);font-weight:600;box-shadow:inset 0 0 0 1px var(--sop)}
+.btn-support:hover{background:var(--sop-bg);filter:brightness(0.97)}
+.btn-block{width:100%}
+.btn-left{text-align:left}
+.btn-tone{background:var(--btn-bg);color:var(--btn-fg);font-weight:600}
+
+/* ── formularios ─────────────────────────────────────────────────── */
+.field{display:flex;flex-direction:column;gap:6px}
+.input,.select{
+  padding:9px 11px;border:0;border-radius:var(--r1);
+  background:var(--surface-2);box-shadow:var(--e1);
+  font-size:var(--t3);
+  transition:box-shadow var(--fast) var(--ease),background var(--fast) var(--ease);
+}
+.input:focus,.select:focus{
+  outline:none;background:var(--surface);
+  box-shadow:0 0 0 2px var(--jade-ring),var(--e1);
+}
+.input-mono{font-family:var(--mono)}
+.field-help{font-size:var(--t2);color:var(--ink-3);line-height:1.45}
+.toolbar{
+  display:flex;flex-wrap:wrap;gap:13px;align-items:flex-end;
+  background:var(--surface);border-radius:var(--r3);box-shadow:var(--e1);
+  padding:14px 17px;
+}
+.toolbar-mid{align-items:center}
+.chip{
+  padding:6px 13px;border:0;border-radius:var(--rp);
+  background:var(--chip-bg);color:var(--chip-fg);
+  box-shadow:inset 0 0 0 1px var(--chip-line,transparent);
+  font-size:var(--t3);font-weight:500;cursor:pointer;
+  transition:filter var(--fast) var(--ease);
+}
+.chip:hover{filter:brightness(0.97)}
+.chip-n{font-family:var(--mono);font-variant-numeric:tabular-nums;opacity:0.65;margin-left:2px}
+
+/* ── alertas ─────────────────────────────────────────────────────── */
+.alert{
+  display:flex;background:var(--surface);border-radius:var(--r3);
+  box-shadow:var(--e1);overflow:hidden;opacity:var(--op,1);
+  transition:opacity var(--med) var(--ease),box-shadow var(--med) var(--ease);
+}
+.alert:hover{box-shadow:var(--e2)}
+.alert-rail{width:4px;flex:none;background:var(--sev)}
+.alert-body{flex:1;min-width:0;padding:15px 17px}
+.alert-kind{font-size:var(--t2);font-weight:600;color:var(--sev);letter-spacing:0.06em;text-transform:uppercase}
+.alert-text{font-size:var(--t4);line-height:1.6;color:var(--ink-2);margin-top:5px;max-width:92ch}
+.alert-side{display:flex;flex-direction:column;gap:9px;flex:none;min-width:206px}
+
+.note{border-radius:var(--r2);padding:14px 16px;box-shadow:var(--e1)}
+.note-err{background:var(--err-bg);box-shadow:inset 3px 0 0 var(--err),var(--e1)}
+.note-warn{background:var(--warn-bg);box-shadow:inset 3px 0 0 var(--warn),var(--e1)}
+.note-title{font-size:var(--t4);font-weight:600}
+.note-body{font-size:var(--t3);line-height:1.6;color:var(--ink-2);margin-top:6px}
+.inline-warn{
+  display:inline-flex;align-items:center;gap:9px;margin-top:10px;
+  background:var(--err-bg);border-radius:var(--r1);padding:7px 12px;
+  box-shadow:inset 0 0 0 1px var(--err);
+  font-size:var(--t3);line-height:1.5;
+}
+
+.empty{padding:44px 16px;text-align:center;font-size:var(--t4);color:var(--ink-3)}
+
+/* ── modo soporte: el único momento ruidoso, y a propósito ───────── */
+.support-bar{
+  position:sticky;top:0;z-index:20;
+  background:var(--sop-bg);color:var(--sop-ink);
+  box-shadow:inset 0 -2px 0 var(--sop);
+  padding:12px 24px;display:flex;flex-wrap:wrap;align-items:center;gap:15px;
+}
+.support-bar::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(100deg,transparent 40%,oklch(1 0 0 / 0.22) 50%,transparent 60%);
+  background-size:220% 100%;animation:sweep 5.5s linear infinite;
+}
+@keyframes sweep{from{background-position:120% 0}to{background-position:-120% 0}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:0.3}}
+.support-mark{font-family:var(--mono);font-size:var(--t4);color:var(--sop);animation:pulse 2s var(--ease) infinite}
+.support-text{flex:1;min-width:230px;font-size:var(--t4);line-height:1.45;position:relative;z-index:1}
+.support-timer{
+  font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:var(--t3);
+  background:var(--surface);border-radius:var(--rp);padding:4px 12px;
+  color:var(--sop-ink);box-shadow:inset 0 0 0 1px var(--sop);position:relative;z-index:1;
+}
+.support-exit{
+  padding:8px 15px;border:0;border-radius:var(--r1);
+  background:var(--sop-ink);color:var(--sop-bg);
+  font-size:var(--t3);font-weight:600;cursor:pointer;position:relative;z-index:1;
+  transition:filter var(--fast) var(--ease);
+}
+.support-exit:hover{filter:brightness(1.15)}
+
+/* ── piezas menores ──────────────────────────────────────────────── */
+.two{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:18px;align-items:start}
+.stack{display:flex;flex-direction:column;gap:18px;min-width:0}
+.stack-sm{display:flex;flex-direction:column;gap:10px}
+.headcard{
+  background:var(--surface);border-radius:var(--r3);box-shadow:var(--e1);
+  padding:19px 21px;display:flex;flex-wrap:wrap;gap:18px;
+  align-items:flex-start;justify-content:space-between;
+}
+.headcard-name{font-size:var(--t6);font-weight:600;letter-spacing:-0.015em}
+.kv{display:flex;justify-content:space-between;gap:14px;font-size:var(--t3)}
+.steps{margin:8px 0 0;padding-left:20px;font-size:var(--t3);line-height:1.75;color:var(--ink-2)}
+.quote{font-size:var(--t4);line-height:1.6;color:var(--ink-2);padding-left:13px;box-shadow:inset 2px 0 0 var(--line)}
+.total-row{display:flex;justify-content:space-between;gap:16px}
+.log-item{padding:13px 17px;border-bottom:1px solid var(--line-soft)}
+.log-item:last-child{border-bottom:0}
+
+@media (prefers-reduced-motion:reduce){
+  *{animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0.01ms!important}
+  .support-bar::after{display:none}
+}
+
+@media (max-width:980px){
+  .shell{grid-template-columns:1fr}
+  .side{display:none}
+  .mobnav{display:flex}
+  .hide-sm{display:none!important}
+  .row{grid-template-columns:minmax(0,1fr) 124px!important;row-gap:4px;padding-top:12px;padding-bottom:12px}
+  .cell{grid-column:auto!important;grid-row:auto!important}
+  .two{grid-template-columns:1fr}
+  .readout{grid-template-columns:1fr 1fr}
+  .readout-cell + .readout-cell::before{display:none}
+  .readout-cell{box-shadow:inset 0 1px 0 var(--line-soft)}
+  .stage,.topbar,.support-bar{padding-left:16px;padding-right:16px}
+  .alert{flex-wrap:wrap}
+  .alert-side{min-width:100%}
+}
+</style>
+</helmet>
+
+<div class="shell">
+
+  <aside class="side">
+    <div class="brand">
+      <div class="brand-mark">MINAT</div>
+      <div class="brand-sub">Consola de operación</div>
+    </div>
+
+    <nav class="nav">
+      <sc-for list="{{ navItems }}" as="n" hint-placeholder-count="4">
+        <button onClick="{{ n.go }}" class="nav-item" style="--nav-bg:{{ n.bg }};--nav-fg:{{ n.fg }};--nav-dot:{{ n.dot }};--badge-fg:{{ n.badgeFg }};--badge-bg:{{ n.badgeBg }}">
+          <span class="nav-dot"></span>
+          <span class="u-grow">{{ n.label }}</span>
+          <sc-if value="{{ n.badge }}" hint-placeholder-val="{{ true }}">
+            <span class="nav-badge">{{ n.badge }}</span>
+          </sc-if>
+        </button>
+      </sc-for>
+    </nav>
+
+    <div class="probe">
+      <div class="label">Conexión con SUNAT</div>
+      <div class="probe-row">
+        <span class="glyph glyph-md" style="color:var(--ok)">●</span>
+        <span class="probe-state">Respondiendo</span>
+      </div>
+      <div class="probe-note">Última respuesta hace 2 min · demora media 4.1 s</div>
+    </div>
+
+    <div class="side-foot">
+      <button onClick="{{ toggleTheme }}" class="theme-btn">
+        <span>Tema</span><span class="theme-val">{{ temaLabel }}</span>
+      </button>
+      <div class="user">
+        <div class="avatar">{{ op.iniciales }}</div>
+        <div class="u-trunc">
+          <div class="user-name">{{ op.nombre }}</div>
+          <div class="user-role">{{ op.rol }}</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+
+    <sc-if value="{{ hayAviso }}" hint-placeholder-val="{{ false }}">
+      <div class="support-bar">
+        <span class="support-mark">◤</span>
+        <div class="support-text">
+          <strong>{{ avisoTitulo }}</strong>
+          <span> {{ avisoTexto }}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:11px;flex:none;position:relative;z-index:1">
+          <button onClick="{{ reintentar }}" class="support-exit">Reintentar</button>
+        </div>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{ enSoporte }}" hint-placeholder-val="{{ false }}">
+      <div class="support-bar">
+        <span class="support-mark">◤</span>
+        <div class="support-text">
+          <strong>Estás viendo {{ soporteNegocio }} como soporte.</strong>
+          <span> Ves datos de los clientes del negocio. Todo lo que abras queda registrado a tu nombre.</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:11px;flex:none;position:relative;z-index:1">
+          <span class="support-timer">La sesión cierra en {{ soporteReloj }}</span>
+          <button onClick="{{ salirSoporte }}" class="support-exit">Salir del modo soporte</button>
+        </div>
+      </div>
+    </sc-if>
+
+    <header class="topbar">
+      <div class="u-trunc">
+        <div class="title">{{ titulo }}</div>
+        <div class="subtitle u-trunc">{{ subtitulo }}</div>
+      </div>
+      <div class="hide-sm u-r u-none">
+        <div class="clock-date num">{{ fechaCorta }}</div>
+        <div class="clock-note">{{ relojLabel }}</div>
+      </div>
+    </header>
+
+    <nav class="mobnav">
+      <sc-for list="{{ navItems }}" as="n" hint-placeholder-count="4">
+        <button onClick="{{ n.go }}" class="mobnav-btn" style="--nav-bg:{{ n.bg }};--nav-fg:{{ n.fg }}">{{ n.short }}</button>
+      </sc-for>
+    </nav>
+
+    <div class="stage">
+
+      <!-- ================= HOY ================= -->
+      <sc-if value="{{ esHoy }}" hint-placeholder-val="{{ true }}">
+        <div class="screen">
+
+          <div class="readout">
+            <sc-for list="{{ kpis }}" as="k" hint-placeholder-count="6">
+              <div class="readout-cell" style="--kpi:{{ k.color }}">
+                <div class="label">{{ k.label }}</div>
+                <div class="readout-value">{{ k.valor }}</div>
+                <div class="readout-note">{{ k.nota }}</div>
+              </div>
+            </sc-for>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div style="display:flex;align-items:baseline;gap:10px">
+                <div class="card-title">Requiere acción ahora</div>
+                <div class="card-note">{{ pendientesTexto }}</div>
+              </div>
+              <button onClick="{{ irAlertas }}" class="btn btn-quiet btn-sm">Ver la bandeja</button>
+            </div>
+            <sc-for list="{{ alertasTop }}" as="a" hint-placeholder-count="3">
+              <div class="alert" style="--sev:{{ a.sevColor }};box-shadow:none;border-bottom:1px solid var(--line-soft);border-radius:0">
+                <div class="alert-rail"></div>
+                <div class="alert-body" style="display:flex;flex-wrap:wrap;gap:13px;align-items:flex-start">
+                  <div class="u-grow" style="min-width:250px">
+                    <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap">
+                      <span class="glyph glyph-md" style="color:{{ a.sevColor }}">{{ a.sevGlifo }}</span>
+                      <span class="alert-kind">{{ a.tipo }}</span>
+                      <span class="muted">·</span>
+                      <span style="font-size:var(--t3);font-weight:500">{{ a.negocio }}</span>
+                    </div>
+                    <div class="alert-text">{{ a.texto }}</div>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:10px;flex:none">
+                    <span class="num" style="font-size:var(--t2);color:var(--ink-3)">{{ a.edad }}</span>
+                    <button onClick="{{ a.abrir }}" class="btn">{{ a.accion }}</button>
+                  </div>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title">Emisión de hoy por negocio</div>
+              <div class="card-note">{{ resumenNegociosTexto }}</div>
+            </div>
+            <div class="grid-head hide-sm" style="grid-template-columns:minmax(0,1.5fr) 78px 120px 120px 126px minmax(0,1fr)">
+              <div>Negocio</div>
+              <div class="u-r">Emitidos</div>
+              <div class="u-r">Monto</div>
+              <div class="u-r">Sin aceptar</div>
+              <div>Resumen diario</div>
+              <div>Último comprobante</div>
+            </div>
+            <sc-for list="{{ filasNegocios }}" as="n" hint-placeholder-count="10">
+              <div onClick="{{ n.abrir }}" class="row row-link" style="grid-template-columns:minmax(0,1.5fr) 78px 120px 120px 126px minmax(0,1fr);--pad:{{ rowPad }};--row-bg:{{ n.filaBg }};box-shadow:inset 3px 0 0 {{ n.stripe }}">
+                <div class="cell u-trunc" style="grid-row:1;grid-column:1">
+                  <div class="row-title u-trunc">{{ n.nombre }}</div>
+                  <div class="row-sub num">{{ n.ruc }} · {{ n.ciudad }}</div>
+                </div>
+                <div class="cell u-r num" style="grid-row:1;grid-column:3;font-size:var(--t4);font-weight:500;white-space:nowrap">{{ n.monto }}</div>
+                <div class="cell hide-sm u-r num" style="grid-row:1;grid-column:2;color:{{ n.emitidosColor }}">{{ n.emitidos }}</div>
+                <div class="cell u-r num" style="grid-row:1;grid-column:4;color:{{ n.sinAceptarColor }}">{{ n.sinAceptar }}</div>
+                <div class="cell" style="grid-row:1;grid-column:5">
+                  <span class="pill" style="--pill-bg:{{ n.rcBg }};--pill-fg:{{ n.rcColor }}">
+                    <span class="glyph">{{ n.rcGlifo }}</span>{{ n.rcLabel }}
+                  </span>
+                </div>
+                <div class="cell hide-sm u-trunc muted" style="grid-row:1;grid-column:6;font-size:var(--t3)">{{ n.ultimo }}</div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- ================= ALERTAS ================= -->
+      <sc-if value="{{ esAlertas }}" hint-placeholder-val="{{ false }}">
+        <div class="screen">
+          <div class="toolbar toolbar-mid">
+            <sc-for list="{{ filtrosAlerta }}" as="f" hint-placeholder-count="4">
+              <button onClick="{{ f.set }}" class="chip" style="--chip-bg:{{ f.bg }};--chip-fg:{{ f.fg }};--chip-line:{{ f.borde }}">{{ f.label }} <span class="chip-n">{{ f.n }}</span></button>
+            </sc-for>
+            <div class="u-grow"></div>
+            <div class="soft" style="font-size:var(--t3)">Sin asignar: <span class="num" style="font-weight:600;color:var(--ink)">{{ sinAsignar }}</span></div>
+          </div>
+
+          <sc-for list="{{ alertas }}" as="a" hint-placeholder-count="6">
+            <div class="alert" style="--sev:{{ a.sevColor }};--op:{{ a.opacidad }}">
+              <div class="alert-rail"></div>
+              <div class="alert-body">
+                <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:flex-start;justify-content:space-between">
+                  <div class="u-grow" style="min-width:270px">
+                    <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap">
+                      <span class="glyph glyph-md" style="color:{{ a.sevColor }}">{{ a.sevGlifo }}</span>
+                      <span class="alert-kind">{{ a.tipo }}</span>
+                      <span class="muted" style="font-size:var(--t2)">{{ a.sevLabel }}</span>
+                    </div>
+                    <div style="font-size:var(--t4);font-weight:500;margin-top:7px">{{ a.negocio }}</div>
+                    <div class="alert-text">{{ a.texto }}</div>
+                    <sc-if value="{{ a.quemado }}" hint-placeholder-val="{{ false }}">
+                      <div class="inline-warn">
+                        <span class="glyph glyph-md" style="color:var(--err)">▲</span>
+                        <span>No reenviar: hay que emitir una <strong>factura nueva</strong> con el correlativo <span class="folio">{{ a.siguiente }}</span></span>
+                      </div>
+                    </sc-if>
+                  </div>
+                  <div class="alert-side">
+                    <div style="display:flex;align-items:center;gap:8px;justify-content:flex-end">
+                      <span class="glyph" style="color:{{ a.estadoColor }}">{{ a.estadoGlifo }}</span>
+                      <span style="font-size:var(--t3);font-weight:600;color:{{ a.estadoColor }}">{{ a.estadoLabel }}</span>
+                      <span class="num muted" style="font-size:var(--t2)">{{ a.edad }}</span>
+                    </div>
+                    <select value="{{ a.asignado }}" onChange="{{ a.asignar }}" class="select">
+                      <option value="">Sin asignar</option>
+                      <option value="Yo">Yo</option>
+                      <option value="Otro operador">Otro operador</option>
+                      <option value="Contador externo">Contador externo</option>
+                    </select>
+                    <div style="display:flex;gap:9px">
+                      <button onClick="{{ a.abrir }}" class="btn u-grow">{{ a.accion }}</button>
+                      <button onClick="{{ a.resolver }}" class="btn btn-tone u-none" style="--btn-bg:{{ a.btnBg }};--btn-fg:{{ a.btnFg }}">{{ a.btnLabel }}</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </sc-for>
+          <sc-if value="{{ alertasVacias }}" hint-placeholder-val="{{ false }}">
+            <div class="card"><div class="empty">No hay nada en esta vista. Buena señal.</div></div>
+          </sc-if>
+        </div>
+      </sc-if>
+
+      <!-- ================= NEGOCIOS ================= -->
+      <sc-if value="{{ esNegocios }}" hint-placeholder-val="{{ false }}">
+        <div class="screen">
+          <div class="toolbar toolbar-mid">
+            <input value="{{ busquedaNegocio }}" onChange="{{ setBusquedaNegocio }}" placeholder="Buscar por nombre o RUC" class="input u-grow" style="min-width:230px" />
+            <div class="soft" style="font-size:var(--t3)"><span class="num" style="font-weight:600;color:var(--ink)">{{ conteoNegocios }}</span> negocios · <span class="num" style="font-weight:600;color:var(--ink)">{{ mrr }}</span> al mes</div>
+            <button onClick="{{ abrirAlta }}" class="btn btn-primary">Dar de alta un negocio</button>
+          </div>
+
+          <sc-if value="{{ altaAbierta }}" hint-placeholder-val="{{ false }}">
+            <div class="card" style="box-shadow:0 0 0 1px var(--jade-ring),var(--e2)">
+              <div class="card-head">
+                <div class="card-title">Dar de alta un negocio</div>
+                <button onClick="{{ cerrarAlta }}" class="btn btn-quiet btn-sm">Cancelar</button>
+              </div>
+              <div style="padding:17px;display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:15px">
+                <sc-for list="{{ camposAlta }}" as="c" hint-placeholder-count="6">
+                  <label class="field">
+                    <span class="label">{{ c.label }}</span>
+                    <input placeholder="{{ c.hint }}" class="input" style="font-family:{{ c.font }}" />
+                    <span class="field-help">{{ c.ayuda }}</span>
+                  </label>
+                </sc-for>
+              </div>
+              <div style="padding:0 17px 17px">
+                <div style="border-radius:var(--r2);background:var(--surface-2);box-shadow:var(--e1);padding:14px 16px">
+                  <div style="font-size:var(--t3);font-weight:600">Qué pasa al dar de alta</div>
+                  <ol class="steps">
+                    <li>Se crean las series B001 y F001 empezando en 00000001.</li>
+                    <li>Se sube su certificado digital y se valida contra SUNAT con un comprobante de prueba.</li>
+                    <li>Se genera su llave de acceso: se muestra una sola vez y después solo los últimos 4 caracteres (<span class="mono">···· ced4</span>).</li>
+                  </ol>
+                </div>
+              </div>
+              <div style="padding:0 17px 17px;display:flex;gap:10px">
+                <button onClick="{{ noop }}" class="btn btn-primary">Crear y probar contra SUNAT</button>
+                <button onClick="{{ cerrarAlta }}" class="btn btn-quiet">Guardar como borrador</button>
+              </div>
+            </div>
+          </sc-if>
+
+          <div class="card">
+            <div class="grid-head hide-sm" style="grid-template-columns:minmax(0,1.6fr) 134px 118px 98px 120px 150px">
+              <div>Negocio</div><div>RUC</div><div>Segmento</div><div class="u-r">Hoy</div><div>Estado</div><div>Pendientes</div>
+            </div>
+            <sc-for list="{{ listaNegocios }}" as="n" hint-placeholder-count="10">
+              <div onClick="{{ n.abrir }}" class="row row-link" style="grid-template-columns:minmax(0,1.6fr) 134px 118px 98px 120px 150px;--pad:{{ rowPad }}">
+                <div class="cell u-trunc" style="grid-row:1;grid-column:1">
+                  <div class="row-title u-trunc">{{ n.nombre }}</div>
+                  <div class="row-sub">{{ n.ciudad }} · desde {{ n.desde }}</div>
+                </div>
+                <div class="cell u-r num" style="grid-row:1;grid-column:4;color:{{ n.emitidosColor }}">{{ n.emitidos }}</div>
+                <div class="cell hide-sm num soft" style="grid-row:1;grid-column:2;font-size:var(--t3)">{{ n.ruc }}</div>
+                <div class="cell hide-sm soft" style="grid-row:1;grid-column:3;font-size:var(--t3)">{{ n.segmento }}</div>
+                <div class="cell" style="grid-row:1;grid-column:5">
+                  <span class="pill" style="--pill-bg:{{ n.estadoBg }};--pill-fg:{{ n.estadoColor }}">
+                    <span class="glyph">{{ n.estadoGlifo }}</span>{{ n.estadoLabel }}
+                  </span>
+                </div>
+                <div class="cell hide-sm" style="grid-row:1;grid-column:6;font-size:var(--t3);color:{{ n.pendColor }}">{{ n.pendientes }}</div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- ================= DETALLE DEL NEGOCIO ================= -->
+      <sc-if value="{{ esNegocio }}" hint-placeholder-val="{{ false }}">
+        <div class="screen">
+          <button onClick="{{ irNegocios }}" class="btn btn-quiet btn-sm" style="align-self:flex-start">← Volver a negocios</button>
+
+          <div class="headcard">
+            <div class="u-trunc">
+              <div class="headcard-name">{{ g.nombre }}</div>
+              <div class="num soft" style="font-size:var(--t3);margin-top:6px">RUC {{ g.ruc }}</div>
+              <div class="muted" style="font-size:var(--t3);margin-top:4px">{{ g.direccion }} · {{ g.segmento }} · cliente desde {{ g.desde }}</div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:10px;align-items:flex-end">
+              <span class="pill pill-lg" style="--pill-bg:{{ g.estadoBg }};--pill-fg:{{ g.estadoColor }}">
+                <span class="glyph">{{ g.estadoGlifo }}</span>{{ g.estadoLabel }}
+              </span>
+              <button onClick="{{ entrarSoporte }}" class="btn btn-support">Entrar en modo soporte</button>
+              <div class="muted u-r" style="font-size:var(--t2);max-width:27ch;line-height:1.45">Sesión de 30 minutos. Queda registrada y el negocio la ve desde su panel.</div>
+            </div>
+          </div>
+
+          <div class="two">
+            <div class="stack">
+              <div class="card">
+                <div class="card-head"><div class="card-title">Actividad de los últimos 7 días</div></div>
+                <div class="grid-head hide-sm" style="grid-template-columns:112px 86px 120px minmax(0,1fr)">
+                  <div>Día</div><div class="u-r">Emitidos</div><div class="u-r">Monto</div><div>Resumen diario</div>
+                </div>
+                <sc-for list="{{ g.actividad }}" as="d" hint-placeholder-count="7">
+                  <div class="row" style="grid-template-columns:112px 86px 120px minmax(0,1fr);--pad:10px">
+                    <div class="num" style="font-size:var(--t3)">{{ d.dia }}</div>
+                    <div class="u-r num" style="font-size:var(--t3);color:{{ d.color }}">{{ d.emitidos }}</div>
+                    <div class="u-r num" style="font-size:var(--t3)">{{ d.monto }}</div>
+                    <div style="font-size:var(--t3);color:{{ d.rcColor }}">{{ d.rc }}</div>
+                  </div>
+                </sc-for>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title">Tasa de IGV</div>
+                  <button onClick="{{ g.tasa.otra }}" class="btn btn-quiet btn-sm">Otra tasa…</button>
+                </div>
+                <div class="row" style="grid-template-columns:110px minmax(0,1fr);--pad:12px">
+                  <div class="num" style="font-size:var(--t5);font-weight:600">{{ g.tasa.actual }}</div>
+                  <div class="soft" style="font-size:var(--t3)">{{ g.tasa.nombre }}</div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;padding:0 var(--pad,14px) 12px">
+                  <sc-for list="{{ g.tasa.opciones }}" as="t" hint-placeholder-count="2">
+                    <button onClick="{{ t.aplicar }}" class="btn btn-quiet btn-sm"
+                            style="color:{{ t.fg }};background:{{ t.bg }}">{{ t.label }} · {{ t.sub }}</button>
+                  </sc-for>
+                </div>
+                <div class="card-foot">{{ g.tasa.pie }}</div>
+              </div>
+
+              <div class="card">
+                <div class="card-head"><div class="card-title">Series y correlativos</div></div>
+                <sc-for list="{{ g.series }}" as="s" hint-placeholder-count="2">
+                  <div class="row" style="grid-template-columns:84px minmax(0,1fr) 134px;--pad:12px">
+                    <div class="mono" style="font-size:var(--t4);font-weight:600">{{ s.serie }}</div>
+                    <div class="soft" style="font-size:var(--t3)">{{ s.uso }}</div>
+                    <div class="u-r num" style="font-size:var(--t4)">{{ s.siguiente }}</div>
+                  </div>
+                </sc-for>
+                <div class="card-foot">{{ g.notaSeries }}</div>
+              </div>
+
+              <div class="card">
+                <div class="card-head">
+                  <div class="card-title">Últimos comprobantes</div>
+                  <button onClick="{{ irComprobantes }}" class="btn btn-quiet btn-sm">Buscar todos</button>
+                </div>
+                <sc-for list="{{ g.comprobantes }}" as="r" hint-placeholder-count="6">
+                  <div onClick="{{ r.abrir }}" class="row row-link" style="grid-template-columns:142px minmax(0,1fr) 64px 114px 152px;--pad:{{ rowPad }}">
+                    <div class="cell" style="grid-row:1;grid-column:1">
+                      <span class="folio">{{ r.numero }}</span>
+                      <sc-if value="{{ r.esNota }}" hint-placeholder-val="{{ false }}">
+                        <div class="muted" style="font-size:var(--t2)">Nota de crédito</div>
+                      </sc-if>
+                    </div>
+                    <div class="cell u-r num" style="grid-row:1;grid-column:4;font-size:var(--t4);font-weight:500;color:{{ r.montoColor }}">{{ r.montoTxt }}</div>
+                    <div class="cell u-trunc soft" style="grid-row:1;grid-column:2;font-size:var(--t3)">{{ r.cliente }}<span class="muted"> {{ r.anula }}</span></div>
+                    <div class="cell" style="grid-row:1;grid-column:5;display:flex;justify-content:flex-end">
+                      <span class="pill" style="--pill-bg:{{ r.estadoBg }};--pill-fg:{{ r.estadoColor }}">
+                        <span class="glyph">{{ r.estadoGlifo }}</span>{{ r.estadoLabel }}
+                      </span>
+                    </div>
+                    <div class="cell hide-sm num muted" style="grid-row:1;grid-column:3;font-size:var(--t3)">{{ r.hora }}</div>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+
+            <div class="stack">
+              <div class="note {{ g.cert.clase }}">
+                <div class="note-title" style="color:{{ g.cert.color }}">{{ g.cert.titulo }}</div>
+                <div class="note-body">{{ g.cert.cuerpo }}</div>
+                <div class="stack-sm" style="margin-top:13px;padding-top:12px;box-shadow:inset 0 1px 0 var(--line)">
+                  <div class="kv"><span class="muted">A nombre de</span><span>{{ g.nombre }}</span></div>
+                  <div class="kv"><span class="muted">Vence</span><span class="num">{{ g.cert.vence }}</span></div>
+                  <div class="kv"><span class="muted">Firma</span><span class="mono">{{ g.cert.firma }}</span></div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head" style="display:block">
+                  <div class="card-title">Registro de accesos de soporte</div>
+                  <div class="muted" style="font-size:var(--t2);margin-top:4px;line-height:1.45">El negocio ve esta misma lista desde su propio panel.</div>
+                </div>
+                <sc-if value="{{ g.sinAccesos }}" hint-placeholder-val="{{ false }}">
+                  <div class="card-foot">
+                    Todavía nadie de soporte abrió los datos de este negocio.
+                  </div>
+                </sc-if>
+                <sc-for list="{{ g.accesos }}" as="l" hint-placeholder-count="3">
+                  <div class="log-item">
+                    <div style="display:flex;justify-content:space-between;gap:12px;align-items:baseline">
+                      <div style="font-size:var(--t3);font-weight:500">{{ l.quien }}</div>
+                      <div class="num muted" style="font-size:var(--t2)">{{ l.cuando }}</div>
+                    </div>
+                    <div class="soft" style="font-size:var(--t3);margin-top:5px;line-height:1.5">{{ l.que }}</div>
+                    <div class="num muted" style="font-size:var(--t2);margin-top:4px">{{ l.desde }}</div>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- ================= COMPROBANTES ================= -->
+      <sc-if value="{{ esComprobantes }}" hint-placeholder-val="{{ false }}">
+        <div class="screen">
+          <div class="toolbar">
+            <label class="field u-grow" style="min-width:215px">
+              <span class="label">Número o cliente</span>
+              <input value="{{ q }}" onChange="{{ setQ }}" placeholder="B001-00000003 o JUAN PEREZ" class="input input-mono" />
+            </label>
+            <label class="field">
+              <span class="label">Negocio</span>
+              <select value="{{ negocioFiltro }}" onChange="{{ setNegocioFiltro }}" class="select" style="min-width:206px">
+                <option value="Todos">Todos los negocios</option>
+                <sc-for list="{{ opcionesNegocio }}" as="o" hint-placeholder-count="3">
+                  <option value="{{ o.v }}">{{ o.v }}</option>
+                </sc-for>
+              </select>
+            </label>
+            <label class="field">
+              <span class="label">Tipo</span>
+              <select value="{{ tipo }}" onChange="{{ setTipo }}" class="select">
+                <option value="Todos">Todos</option><option value="Boleta">Boletas</option><option value="Factura">Facturas</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="label">Estado</span>
+              <select value="{{ estadoFiltro }}" onChange="{{ setEstadoFiltro }}" class="select" style="min-width:186px">
+                <option value="Todos">Todos los estados</option>
+                <option value="aceptado">Aceptados</option>
+                <option value="observado">Con observaciones</option>
+                <option value="rechazado">Rechazados</option>
+                <option value="proceso">En proceso</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="label">Desde</span>
+              <input type="date" value="{{ desde }}" onChange="{{ setDesde }}" class="input input-mono" />
+            </label>
+          </div>
+
+          <div class="card">
+            <div class="card-head" style="background:var(--surface-2)">
+              <div class="soft" style="font-size:var(--t3)"><span class="num" style="font-weight:600;color:var(--ink)">{{ conteoFiltrado }}</span> comprobantes · <span class="num" style="font-weight:600;color:var(--ink)">{{ totalFiltrado }}</span></div>
+              <div class="muted hide-sm" style="font-size:var(--t2)">Toca una fila para ver qué respondió SUNAT</div>
+            </div>
+            <div class="grid-head hide-sm" style="grid-template-columns:142px minmax(0,1.1fr) minmax(0,1fr) 80px 114px 152px">
+              <div>Comprobante</div><div>Negocio</div><div>Cliente</div><div class="u-r">Fecha</div><div class="u-r">Monto</div><div class="u-r">Estado SUNAT</div>
+            </div>
+            <sc-for list="{{ filas }}" as="r" hint-placeholder-count="12">
+              <div onClick="{{ r.abrir }}" class="row row-link" style="grid-template-columns:142px minmax(0,1.1fr) minmax(0,1fr) 80px 114px 152px;--pad:{{ rowPad }};--row-bg:{{ r.filaBg }}">
+                <div class="cell" style="grid-row:1;grid-column:1;min-width:0">
+                  <span class="folio">{{ r.numero }}</span>
+                  <div class="row-sub">{{ r.doc }}</div>
+                </div>
+                <div class="cell u-r num" style="grid-row:1;grid-column:5;font-size:var(--t4);font-weight:500;white-space:nowrap">{{ r.montoTxt }}</div>
+                <div class="cell u-trunc" style="grid-row:1;grid-column:2;font-size:var(--t3)">{{ r.negocio }}</div>
+                <div class="cell" style="grid-row:1;grid-column:6;display:flex;justify-content:flex-end">
+                  <span class="pill" style="--pill-bg:{{ r.estadoBg }};--pill-fg:{{ r.estadoColor }}">
+                    <span class="glyph">{{ r.estadoGlifo }}</span>{{ r.estadoLabel }}
+                  </span>
+                </div>
+                <div class="cell hide-sm u-trunc soft" style="grid-row:1;grid-column:3;font-size:var(--t3)">{{ r.cliente }}</div>
+                <div class="cell hide-sm u-r num muted" style="grid-row:1;grid-column:4;font-size:var(--t3)">{{ r.fechaCorta }}</div>
+              </div>
+            </sc-for>
+            <sc-if value="{{ sinResultados }}" hint-placeholder-val="{{ false }}">
+              <div class="empty">No hay comprobantes con esa búsqueda.</div>
+            </sc-if>
+          </div>
+        </div>
+      </sc-if>
+
+      <!-- ================= DETALLE DEL COMPROBANTE ================= -->
+      <sc-if value="{{ esComprobante }}" hint-placeholder-val="{{ false }}">
+        <div class="screen screen-narrow">
+          <button onClick="{{ volverComprobantes }}" class="btn btn-quiet btn-sm" style="align-self:flex-start">← Volver</button>
+
+          <div class="headcard">
+            <div>
+              <div class="muted" style="font-size:var(--t3);font-weight:500">{{ c.doc }} · {{ c.negocio }}</div>
+              <div style="margin-top:7px"><span class="folio folio-lg">{{ c.numero }}</span></div>
+              <div class="muted" style="font-size:var(--t3);margin-top:8px">Emitido el {{ c.fechaLarga }} · {{ c.hora }}</div>
+            </div>
+            <div class="u-r">
+              <span class="pill pill-lg" style="--pill-bg:{{ c.estadoBg }};--pill-fg:{{ c.estadoColor }}">
+                <span class="glyph glyph-md">{{ c.estadoGlifo }}</span>{{ c.estadoLabel }}
+              </span>
+              <div class="num" style="font-size:var(--t8);font-weight:500;letter-spacing:-0.03em;margin-top:11px">{{ c.montoTxt }}</div>
+            </div>
+          </div>
+
+          <sc-if value="{{ c.esRechazado }}" hint-placeholder-val="{{ false }}">
+            <div class="note note-err" style="padding:18px 20px">
+              <div style="display:flex;align-items:center;gap:9px">
+                <span class="glyph glyph-md" style="color:var(--err)">▲</span>
+                <div class="note-title" style="font-size:var(--t5);color:var(--err)">{{ c.tituloRechazo }}</div>
+              </div>
+              <div style="font-size:var(--t4);line-height:1.6;color:var(--ink);margin-top:9px;max-width:78ch">{{ c.quePaso }}</div>
+              <div style="margin-top:14px;padding:14px 16px;border-radius:var(--r2);background:var(--surface);box-shadow:var(--e1)">
+                <div style="font-size:var(--t3);font-weight:600">Qué hacer</div>
+                <ol class="steps">
+                  <sc-for list="{{ c.pasos }}" as="p" hint-placeholder-count="3">
+                    <li>{{ p.t }}</li>
+                  </sc-for>
+                </ol>
+                <button onClick="{{ noop }}" class="btn btn-primary" style="margin-top:14px">{{ c.cta }}</button>
+              </div>
+            </div>
+          </sc-if>
+
+          <div class="two">
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">Detalle</div>
+                <div class="card-note">{{ c.clienteLinea }}</div>
+              </div>
+              <div class="grid-head" style="grid-template-columns:minmax(0,1fr) 54px 94px 102px;gap:10px">
+                <div>Producto</div><div class="u-r">Cant.</div><div class="u-r">P. unit.</div><div class="u-r">Importe</div>
+              </div>
+              <sc-for list="{{ c.items }}" as="it" hint-placeholder-count="3">
+                <div class="row" style="grid-template-columns:minmax(0,1fr) 54px 94px 102px;gap:10px;--pad:11px;align-items:baseline">
+                  <div class="u-trunc">
+                    <div style="font-size:var(--t4)">{{ it.nombre }}</div>
+                    <sc-if value="{{ it.nota }}" hint-placeholder-val="{{ true }}">
+                      <div class="muted" style="font-size:var(--t2);margin-top:3px">{{ it.nota }}</div>
+                    </sc-if>
+                  </div>
+                  <div class="u-r num soft" style="font-size:var(--t4)">{{ it.cant }}</div>
+                  <div class="u-r num soft" style="font-size:var(--t4)">{{ it.unit }}</div>
+                  <div class="u-r num" style="font-size:var(--t4);font-weight:500">{{ it.importe }}</div>
+                </div>
+              </sc-for>
+              <div style="padding:16px 17px;display:flex;justify-content:flex-end">
+                <div style="width:100%;max-width:310px;display:flex;flex-direction:column;gap:8px">
+                  <sc-for list="{{ c.totales }}" as="t" hint-placeholder-count="4">
+                    <div class="total-row" style="padding-top:{{ t.pad }};border-top:{{ t.borde }}">
+                      <div style="font-size:{{ t.size }};color:{{ t.color }};font-weight:{{ t.peso }}">{{ t.label }}</div>
+                      <div class="num" style="font-size:{{ t.size }};font-weight:{{ t.peso }};color:{{ t.color }}">{{ t.valor }}</div>
+                    </div>
+                  </sc-for>
+                </div>
+              </div>
+            </div>
+
+            <div class="stack">
+              <div class="card">
+                <div class="card-head"><div class="card-title">Qué respondió SUNAT</div></div>
+                <div style="padding:16px 17px;display:flex;flex-direction:column;gap:13px">
+                  <div style="display:flex;align-items:center;gap:9px">
+                    <span class="glyph glyph-md" style="color:{{ c.estadoColor }}">{{ c.estadoGlifo }}</span>
+                    <span style="font-size:var(--t4);font-weight:600;color:{{ c.estadoColor }}">{{ c.estadoLabel }}</span>
+                  </div>
+                  <div class="quote">{{ c.mensajeSunat }}</div>
+                  <div style="display:flex;justify-content:space-between;gap:12px;font-size:var(--t3);color:var(--ink-3);padding-top:11px;box-shadow:inset 0 1px 0 var(--line-soft)">
+                    <span>Respuesta recibida</span>
+                    <span class="num soft">{{ c.horaRespuesta }}</span>
+                  </div>
+                  <sc-if value="{{ c.tieneObs }}" hint-placeholder-val="{{ false }}">
+                    <div class="note note-warn" style="box-shadow:inset 3px 0 0 var(--warn),var(--e1);padding:13px 14px">
+                      <div style="font-size:var(--t3);font-weight:600;color:var(--warn)">Observaciones (no es un rechazo)</div>
+                      <div class="note-body" style="margin-top:6px">El comprobante <strong style="color:var(--ink)">quedó registrado</strong>. Son advertencias: conviene corregir el catálogo del negocio para los próximos, sin emitir nada de nuevo.</div>
+                      <sc-for list="{{ c.observaciones }}" as="o" hint-placeholder-count="1">
+                        <div style="margin-top:11px;padding-top:11px;box-shadow:inset 0 1px 0 var(--line)">
+                          <div style="font-size:var(--t3);line-height:1.5">{{ o.texto }}</div>
+                          <div class="num muted" style="font-size:var(--t2);margin-top:5px">Aviso {{ o.codigo }}</div>
+                        </div>
+                      </sc-for>
+                    </div>
+                  </sc-if>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-head"><div class="card-title">Acciones del operador</div></div>
+                <div style="padding:15px 17px;display:flex;flex-direction:column;gap:10px">
+                  <button onClick="{{ noop }}" class="btn btn-left">Reenviar el comprobante al cliente</button>
+                  <button onClick="{{ noop }}" class="btn btn-left">Descargar en PDF</button>
+                  <button onClick="{{ entrarSoporteDesdeComprobante }}" class="btn btn-support btn-left">Entrar en modo soporte a este negocio</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </sc-if>
+
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;tema&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;claro&quot;,&quot;oscuro&quot;],&quot;default&quot;:&quot;claro&quot;,&quot;tsType&quot;:&quot;'claro'|'oscuro'&quot;,&quot;section&quot;:&quot;Apariencia&quot;},&quot;acento&quot;:{&quot;editor&quot;:&quot;color&quot;,&quot;default&quot;:&quot;oklch(0.46 0.075 168)&quot;,&quot;options&quot;:[&quot;oklch(0.46 0.075 168)&quot;,&quot;oklch(0.45 0.09 145)&quot;,&quot;oklch(0.45 0.07 210)&quot;,&quot;oklch(0.44 0.06 250)&quot;],&quot;tsType&quot;:&quot;string&quot;,&quot;section&quot;:&quot;Apariencia&quot;},&quot;densidad&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;media&quot;,&quot;cómoda&quot;],&quot;default&quot;:&quot;media&quot;,&quot;tsType&quot;:&quot;'media'|'cómoda'&quot;,&quot;section&quot;:&quot;Apariencia&quot;}}">
+class Component extends DCLogic {
+  state = {
+    screen: 'hoy', tema: null, negocioId: null, comprobanteId: null, volverA: 'comprobantes',
+    q: '', negocioFiltro: 'Todos', tipo: 'Todos', estadoFiltro: 'Todos', desde: '',
+    busquedaNegocio: '', altaAbierta: false,
+    asignaciones: {}, resueltas: {}, vistaAlertas: 'Abiertas',
+    soporte: null, soporteSeg: 1800,
+
+    // Lo que responde la API. Vacío hasta que llegue: la consola no dibuja
+    // números que no vengan del servidor.
+    cargando: true, fallo: null, fecha: '', reloj: '',
+    negs: [], comps: [], alerts: [], detalle: null, detalleDe: null
+  };
+
+  API = '/api/v1/maestro';
+  GUARDADO = 'minat_llave_operador';
+
+  get tema() { return this.state.tema || this.props.tema || 'claro'; }
+
+  componentDidMount() { this.aplicarTema(); this.cargar(); }
+  componentDidUpdate() { this.aplicarTema(); }
+  componentWillUnmount() { clearInterval(this._t); }
+
+  aplicarTema() {
+    const r = document.documentElement;
+    r.setAttribute('data-minat', this.tema);
+    if (this.props.acento) r.style.setProperty('--jade', this.props.acento);
+  }
+
+  // --- hablar con MINAT ----------------------------------------------------
+  //
+  // La llave de administración no está en esta página: se pide una vez y
+  // queda en el navegador de quien opera. Si el servidor la rechaza, se
+  // borra, para no quedar reintentando con una llave muerta.
+
+  llaveGuardada() {
+    try { return window.localStorage.getItem(this.GUARDADO) || ''; } catch (e) { return ''; }
+  }
+
+  guardarLlave(v) {
+    try { if (v) window.localStorage.setItem(this.GUARDADO, v); else window.localStorage.removeItem(this.GUARDADO); } catch (e) {}
+  }
+
+  pedirLlave() {
+    let k = this.llaveGuardada();
+    if (!k) {
+      k = window.prompt('Llave de administración de MINAT (la variable MINAT_ADMIN_KEY del servidor)') || '';
+      k = k.trim();
+      if (k) this.guardarLlave(k);
+    }
+    return k;
+  }
+
+  traer(ruta, llave) {
+    return fetch(this.API + ruta, { headers: { Authorization: 'Bearer ' + llave } }).then(r => {
+      if (r.status === 401) {
+        this.guardarLlave('');
+        throw new Error('El servidor no reconoce esa llave de administración. Reintenta para escribir otra.');
+      }
+      if (r.status === 503) {
+        throw new Error('El panel maestro está apagado: al servidor le falta MINAT_ADMIN_KEY.');
+      }
+      if (!r.ok) throw new Error('MINAT respondió ' + r.status + ' en ' + ruta);
+      return r.json();
+    });
+  }
+
+  cargar() {
+    const llave = this.pedirLlave();
+    if (!llave) {
+      this.setState({ cargando: false, fallo: 'Sin llave de administración no hay nada que mostrar.' });
+      return;
+    }
+    this.setState({ cargando: true, fallo: null });
+    Promise.all([
+      this.traer('/panorama', llave),
+      this.traer('/comprobantes?limite=500', llave),
+      this.traer('/alertas', llave)
+    ]).then(res => {
+      const pan = res[0];
+      this.setState({
+        cargando: false, fallo: null,
+        fecha: pan.fecha, reloj: this.horaAhora(),
+        desde: this.state.desde || this.restarDias(pan.fecha, 6),
+        negs: pan.fichas, comps: res[1].comprobantes, alerts: res[2].alertas,
+        negocioId: this.state.negocioId || (pan.fichas[0] ? pan.fichas[0].ruc : null)
+      });
+      if (this.state.screen === 'negocio' && this.state.negocioId) this.cargarNegocio(this.state.negocioId);
+    }).catch(e => this.setState({ cargando: false, fallo: e.message }));
+  }
+
+  // La consola solo leía. Cambiar la tasa es lo primero que escribe, y por
+  // eso va con su propio método: un PUT no puede colarse por `traer`, que
+  // reintenta y cachea como si todo fuera inofensivo.
+  mandar(ruta, cuerpo) {
+    const llave = this.llaveGuardada();
+    return fetch(this.API + ruta, {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer ' + llave, 'Content-Type': 'application/json' },
+      body: JSON.stringify(cuerpo)
+    }).then(r => r.json().then(d => {
+      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'MINAT respondió ' + r.status);
+      return d;
+    }));
+  }
+
+  /* Cambiar la tasa de IGV de un negocio.
+
+     Se pregunta antes porque no es un filtro de pantalla: rige para todo
+     lo que ese negocio emita desde ese momento, y quien lo aprieta está
+     decidiendo cuánto impuesto se le cobra al cliente. */
+  cambiarTasa(ruc, nombre, tasa) {
+    const actual = (this.negocios().find(n => n.id === ruc) || {}).tasa || '';
+    if (String(tasa) === String(actual)) return;
+    const aviso = [
+      'Emitir a ' + tasa + '% cuando no corresponde es una contingencia tributaria, '
+        + 'no un ahorro: SUNAT lo verifica después.',
+      '',
+      nombre,
+      actual + '%  →  ' + tasa + '%',
+      '',
+      'Rige para lo que se emita desde ahora. Lo ya emitido no se toca.'
+    ].join(String.fromCharCode(10));
+    if (!window.confirm(aviso)) return;
+    this.mandar('/negocios/' + ruc + '/tasa-igv', { tasa_igv: String(tasa) })
+      .then(() => { this.cargar(); this.cargarNegocio(ruc); })
+      .catch(e => this.setState({ fallo: e.message }));
+  }
+
+  tasaAMano(ruc, nombre) {
+    const escrita = window.prompt([
+      'Tasa de IGV para ' + nombre + '.',
+      '',
+      'Es el porcentaje COMPLETO que va en el comprobante: IGV + IPM juntos. '
+        + 'La general del país es 18 (16 + 2).'
+    ].join(String.fromCharCode(10)), '');
+    if (escrita === null) return;
+    const limpia = escrita.trim().replace(',', '.');
+    if (!(Number(limpia) > 0 && Number(limpia) <= 100)) {
+      this.setState({ fallo: '"' + escrita + '" no es un porcentaje entre 0 y 100.' });
+      return;
+    }
+    this.cambiarTasa(ruc, nombre, Number(limpia).toFixed(2));
+  }
+
+  cargarNegocio(ruc) {
+    const llave = this.llaveGuardada();
+    if (!llave || !ruc) return;
+    this.setState({ detalle: null, detalleDe: ruc });
+    this.traer('/negocios/' + ruc, llave)
+      .then(d => this.setState(s => (s.detalleDe === ruc ? { detalle: d } : null)))
+      .catch(e => this.setState({ fallo: e.message }));
+  }
+
+  verNegocio(ruc) {
+    this.setState({ screen: 'negocio', negocioId: ruc });
+    this.cargarNegocio(ruc);
+  }
+
+  // --- formato -------------------------------------------------------------
+
+  money(n) { return 'S/' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+  MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'setiembre', 'octubre', 'noviembre', 'diciembre'];
+  DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+
+  // Las fechas de MINAT vienen en hora de Perú y sin zona. Se parten a mano
+  // para que el navegador no las reinterprete en su propio huso: un new Date
+  // sobre "2026-08-24" da el 23 en América.
+  partes(iso) {
+    const t = String(iso || '').split('T');
+    const f = t[0].split('-');
+    return { a: +f[0], m: +f[1], d: +f[2], hora: (t[1] || '').slice(0, 5) };
+  }
+
+  fechaLarga(iso) { const p = this.partes(iso); return p.d ? p.d + ' de ' + this.MESES[p.m - 1] + ' de ' + p.a : ''; }
+  fechaCorta(iso) { const p = this.partes(iso); return p.d ? this.dos(p.d) + '/' + this.dos(p.m) : ''; }
+  diaSemana(iso) { const p = this.partes(iso); return p.d ? this.DIAS[new Date(Date.UTC(p.a, p.m - 1, p.d)).getUTCDay()] : ''; }
+  dos(n) { return String(n).padStart(2, '0'); }
+  horaDe(iso) { return this.partes(iso).hora; }
+  horaAhora() { const d = new Date(); return this.dos(d.getHours()) + ':' + this.dos(d.getMinutes()); }
+
+  aDias(iso) { const p = this.partes(iso); return Date.UTC(p.a, p.m - 1, p.d) / 86400000; }
+  restarDias(iso, n) {
+    const d = new Date((this.aDias(iso) - n) * 86400000);
+    return d.getUTCFullYear() + '-' + this.dos(d.getUTCMonth() + 1) + '-' + this.dos(d.getUTCDate());
+  }
+  diasEntre(desde, hasta) { return this.aDias(hasta) - this.aDias(desde); }
+
+  capital(s) { s = String(s || ''); return s ? s.charAt(0).toUpperCase() + s.slice(1).toLowerCase() : ''; }
+  mesAno(iso) { const p = this.partes(iso); return p.d ? this.MESES[p.m - 1].slice(0, 3) + ' ' + p.a : ''; }
+
+  // --- traducción de estados ----------------------------------------------
+
+  meta(e) {
+    const m = {
+      aceptado: { label: 'Aceptado', color: 'var(--ok)', bg: 'var(--ok-bg)', glifo: '●' },
+      observado: { label: 'Con observaciones', color: 'var(--warn)', bg: 'var(--warn-bg)', glifo: '◆' },
+      rechazado: { label: 'Rechazado', color: 'var(--err)', bg: 'var(--err-bg)', glifo: '▲' },
+      proceso: { label: 'En proceso', color: 'var(--wait)', bg: 'var(--wait-bg)', glifo: '◔' }
+    };
+    return m[e] || m.aceptado;
+  }
+
+  sev(s) {
+    const m = {
+      grave: { color: 'var(--err)', glifo: '▲', label: 'Grave' },
+      media: { color: 'var(--warn)', glifo: '◆', label: 'Media' },
+      baja: { color: 'var(--wait)', glifo: '●', label: 'Baja' }
+    };
+    return m[s] || m.baja;
+  }
+
+  // El estado que guarda MINAT es el de SUNAT; el de la pantalla es más
+  // corto a propósito. "pendiente" en la base significa emitido y no
+  // informado, que en pantalla se lee mejor como "en proceso".
+  estadoPantalla(e) {
+    return { aceptado: 'aceptado', aceptado_con_observaciones: 'observado', rechazado: 'rechazado', pendiente: 'proceso' }[e] || 'aceptado';
+  }
+
+  estadoResumen(rc) {
+    if (!rc) return 'pendiente';
+    return { aceptado: 'aceptado', enviado: 'proceso', rechazado: 'pendiente', no_enviado: 'pendiente' }[rc.estado] || 'proceso';
+  }
+
+  // --- los datos, con la forma que espera la pantalla ----------------------
+
+  /* La tarjeta de la tasa de IGV.
+
+     Los atajos son las dos tasas que hoy existen de verdad en el país: la
+     general y la especial de restaurantes y hoteles. "Otra" está para lo
+     que no se puede prever —una ley nueva, un régimen distinto— y por eso
+     la tasa es un dato editable y no una constante del código.
+
+     El porcentaje es siempre el COMPLETO, IGV + IPM: es lo que viaja en
+     el <cbc:Percent> del XML. La general es 18 porque son 16 + 2, y la
+     especial de 2026 es 10.50 porque son 8 + 2.5. */
+  TASAS_CONOCIDAS = [
+    { valor: '18.00', label: '18%', nota: 'General' },
+    { valor: '10.50', label: '10.5%', nota: 'Restaurantes y hoteles' }
+  ];
+
+  tasaDe(n) {
+    const actual = n.tasa || '';
+    const conocida = this.TASAS_CONOCIDAS.find(t => t.valor === actual);
+    return {
+      actual: actual ? actual + '%' : '—',
+      nombre: conocida ? conocida.nota : (actual ? 'Tasa propia de este negocio' : 'Sin definir'),
+      opciones: this.TASAS_CONOCIDAS.map(t => ({
+        label: t.label,
+        sub: t.nota,
+        activa: t.valor === actual,
+        fg: t.valor === actual ? 'var(--jade-ink)' : 'var(--ink2)',
+        bg: t.valor === actual ? 'var(--jade-bg)' : 'transparent',
+        aplicar: () => this.cambiarTasa(n.id, n.nombre, t.valor)
+      })),
+      otra: () => this.tasaAMano(n.id, n.nombre),
+      pie: 'Es el porcentaje completo que va en el comprobante: IGV más IPM. '
+        + 'Cambiarlo rige para lo que se emita desde ese momento; lo ya emitido conserva la '
+        + 'tasa con la que SUNAT lo aceptó.'
+    };
+  }
+
+  negocios() {
+    return this.state.negs.map(f => ({
+      id: f.ruc, nombre: f.nombre, ruc: f.ruc,
+      segmento: this.capital(f.segmento),
+      ciudad: this.capital(f.distrito),
+      direccion: f.direccion + ', ' + this.capital(f.distrito),
+      desde: this.mesAno(f.alta),
+      emitidos: f.emitidos_hoy,
+      monto: Number(f.facturado_hoy),
+      sinAceptar: f.requieren_accion,
+      rc: this.estadoResumen(f.resumen_del_dia),
+      rcId: f.resumen_del_dia ? f.resumen_del_dia.identificador : '',
+      ultimo: f.ultimo
+        ? f.ultimo.comprobante + ' · ' + this.horaDe(f.ultimo.emitido_en)
+        : 'todavía no ha emitido',
+      estado: { ok: 'ok', atencion: 'atencion', critico: 'atencion', sin_emitir: 'prueba' }[f.estado] || 'ok',
+      tasa: f.tasa_igv,
+      cert: f.certificado
+    }));
+  }
+
+  comprobantes() {
+    return this.state.comps.map(c => {
+      const trozos = c.comprobante.split('-');
+      return {
+        id: c.negocio.ruc + ':' + c.comprobante,
+        neg: c.negocio.ruc, serie: trozos[0], num: trozos[1],
+        doc: this.TIPOS_DE_COMPROBANTE[c.tipo] || ('Tipo ' + c.tipo),
+        esNota: c.tipo === '07',
+        anula: c.afecta_a ? c.afecta_a.slice(3) : '',
+        cliente: c.cliente.nombre,
+        monto: Number(c.totales.importe_total),
+        estado: this.estadoPantalla(c.estado),
+        hora: this.horaDe(c.emitido_en),
+        fecha: c.fecha_emision,
+        crudo: c
+      };
+    });
+  }
+
+  ETIQUETAS = {
+    resumen_sin_enviar: { titulo: 'Resumen diario sin enviar', boton: 'Enviar el resumen' },
+    comprobante_rechazado: { titulo: 'Comprobante rechazado', boton: 'Ver el comprobante' },
+    envio_incompleto: { titulo: 'Envío que no llegó a SUNAT', boton: 'Ver el negocio' },
+    sin_actividad: { titulo: 'Negocio sin actividad', boton: 'Llamar al negocio' },
+    certificado_por_vencer: { titulo: 'Certificado por vencer', boton: 'Ver el certificado' }
+  };
+
+  edadAlerta(a) {
+    if (!a.referencia) return '';
+    if (a.tipo === 'resumen_sin_enviar') {
+      const d = this.diasEntre(a.referencia, this.state.fecha);
+      return d <= 0 ? 'hoy' : d + ' d';
+    }
+    if (a.tipo === 'certificado_por_vencer') {
+      const d = this.diasEntre(this.state.fecha, a.referencia);
+      return d < 0 ? 'vencido' : d + ' d';
+    }
+    const c = this.state.comps.find(x => x.comprobante === a.referencia && x.negocio.ruc === a.negocio.ruc);
+    return c ? this.horaDe(c.emitido_en) : '';
+  }
+
+  alertasBase() {
+    const grado = { critica: 'grave', alta: 'media', media: 'baja' };
+    return this.state.alerts.map((a, i) => {
+      const et = this.ETIQUETAS[a.tipo] || { titulo: a.titulo, boton: 'Ver el negocio' };
+      const esFactura = !!(a.referencia && String(a.referencia).charAt(0) === 'F');
+      return {
+        id: 'al' + i, raw: a, tipo: et.titulo, sev: grado[a.severidad] || 'baja',
+        neg: a.negocio.ruc, edad: this.edadAlerta(a), accion: et.boton,
+        texto: a.titulo + '. ' + a.detalle + ' ' + a.accion,
+        quemado: a.tipo === 'comprobante_rechazado' && esFactura,
+        siguiente: '',
+        destino: a.tipo === 'comprobante_rechazado' ? a.negocio.ruc + ':' + a.referencia : null
+      };
+    });
+  }
+
+  total(label, valor, opts) {
+    return Object.assign({ label: label, valor: valor, size: '12.5px', peso: '400', color: 'var(--ink2)', pad: '0px', borde: 'none' }, opts || {});
+  }
+
+  nombreDe(id) { const n = this.negocios().find(x => x.id === id); return n ? n.nombre : ''; }
+
+  abrirComprobante(id, volverA) {
+    return () => this.setState({ screen: 'comprobante', comprobanteId: id, volverA: volverA || 'comprobantes' });
+  }
+
+  entrar(negId) {
+    if (!negId) return;
+    clearInterval(this._t);
+    this.setState({ soporte: negId, soporteSeg: 1800, screen: 'negocio', negocioId: negId });
+    this.cargarNegocio(negId);
+    this._t = setInterval(() => {
+      this.setState(s => {
+        if (s.soporteSeg <= 1) { clearInterval(this._t); return { soporte: null, soporteSeg: 0 }; }
+        return { soporteSeg: s.soporteSeg - 1 };
+      });
+    }, 1000);
+  }
+
+  /* Los tipos del catálogo 01 que MINAT emite hoy.
+     Ojo con el nombre: `DOCUMENTOS`, más abajo, son los documentos de
+     identidad del cliente. Son dos catálogos distintos de SUNAT. */
+  TIPOS_DE_COMPROBANTE = { '01': 'Factura', '03': 'Boleta', '07': 'Nota de crédito' };
+
+  filaComprobante(r, volverA) {
+    const m = this.meta(r.estado);
+    return {
+      numero: r.serie + '-' + r.num, doc: r.doc, cliente: r.cliente, negocio: this.nombreDe(r.neg),
+      /* Una nota de crédito no es una venta: resta. Mostrarla con el mismo
+         monto en negro, al lado de las boletas, hace que el día parezca
+         S/55 mejor de lo que fue. Va en rojo, con signo y diciendo a qué
+         documento anula. */
+      montoTxt: (r.esNota ? '−' : '') + this.money(r.monto),
+      montoColor: r.esNota ? 'var(--err)' : 'var(--ink)',
+      esNota: !!r.esNota,
+      anula: r.anula ? 'anula ' + r.anula : '',
+      hora: r.hora, fechaCorta: this.fechaCorta(r.fecha),
+      estadoLabel: m.label, estadoColor: m.color, estadoBg: m.bg, estadoGlifo: m.glifo,
+      filaBg: r.estado === 'rechazado' ? 'var(--err-bg)' : 'var(--panel)',
+      abrir: this.abrirComprobante(r.id, volverA)
+    };
+  }
+
+  // --- un comprobante por dentro -------------------------------------------
+
+  DOCUMENTOS = { '1': 'DNI', '6': 'RUC', '4': 'C.E.', '7': 'Pasaporte', '0': 'Doc. no dom.' };
+
+  detalleComprobante() {
+    const todos = this.comprobantes();
+    const r = todos.find(x => x.id === this.state.comprobanteId) || todos[0];
+    if (!r) {
+      return {
+        numero: '', doc: '', negocio: '', hora: '', fechaLarga: '', montoTxt: this.money(0),
+        estadoLabel: 'Sin datos', estadoColor: 'var(--ink3)', estadoBg: 'var(--panel2)', estadoGlifo: '·',
+        esRechazado: false, tieneObs: false, observaciones: [], clienteLinea: '',
+        horaRespuesta: '', pasos: [], cta: '', quePaso: '', tituloRechazo: '',
+        mensajeSunat: 'Todavía no hay comprobantes emitidos.', items: [], totales: []
+      };
+    }
+
+    const d = r.crudo;
+    const m = this.meta(r.estado);
+    const t = d.totales;
+    const esFactura = d.tipo === '01';
+
+    const totales = [];
+    const agregar = (etiqueta, valor) => { if (Number(valor) !== 0) totales.push(this.total(etiqueta, Number(valor).toFixed(2))); };
+    agregar('Gravado', t.gravado);
+    agregar('Exonerado', t.exonerado);
+    agregar('Inafecto', t.inafecto);
+    agregar('Exportación', t.exportacion);
+    agregar('Gratuito', t.gratuito);
+    agregar('IGV (18%)', t.igv);
+    totales.push(this.total('Total', this.money(t.importe_total), {
+      size: '15px', peso: '600', color: 'var(--ink)', pad: '8px', borde: '1px solid var(--line)'
+    }));
+
+    const c = {
+      numero: r.serie + '-' + r.num, doc: r.doc, negocio: this.nombreDe(r.neg), hora: r.hora,
+      fechaLarga: this.fechaLarga(d.fecha_emision),
+      montoTxt: this.money(r.monto),
+      estadoLabel: m.label, estadoColor: m.color, estadoBg: m.bg, estadoGlifo: m.glifo,
+      esRechazado: r.estado === 'rechazado',
+      tieneObs: (d.observaciones || []).length > 0,
+      observaciones: (d.observaciones || []).map(o => ({ texto: o.descripcion, codigo: o.codigo })),
+      clienteLinea: d.cliente.nombre + ' · ' + (this.DOCUMENTOS[d.cliente.tipo_documento] || 'Doc.') + ' ' + d.cliente.numero_documento,
+      horaRespuesta: r.hora, pasos: [], cta: '', quePaso: '', tituloRechazo: '',
+      items: (d.items || []).map(i => ({
+        nombre: i.descripcion, cant: i.cantidad, unit: i.precio_unitario, importe: i.importe,
+        nota: Number(i.descuento) ? 'Descuento S/' + i.descuento : (i.afectacion_igv === '20' ? 'Exonerado de IGV' : '')
+      })),
+      totales: totales,
+      mensajeSunat: d.descripcion_sunat
+        ? '"' + d.descripcion_sunat + '"' + (d.codigo_sunat ? ' (código ' + d.codigo_sunat + ')' : '')
+        : 'Sin respuesta de SUNAT todavía.'
+    };
+
+    if (r.estado === 'rechazado') {
+      const siguiente = r.serie + '-' + this.dos(0) + String(Number(r.num) + 1).padStart(8, '0').slice(-8);
+      c.tituloRechazo = esFactura
+        ? 'SUNAT rechazó esta factura. No quedó registrada y el número quedó quemado.'
+        : 'SUNAT rechazó esta boleta. Se corrige el dato y se reenvía con el mismo número.';
+      c.quePaso = d.descripcion_sunat || 'SUNAT no explicó el motivo en la constancia.';
+      c.pasos = esFactura
+        ? [{ t: 'Corregir el dato que SUNAT señala.' },
+           { t: 'Emitir una factura NUEVA: ' + r.serie + '-' + siguiente.slice(-8) + '.' },
+           { t: 'No reenviar esta: reintentarla con el mismo número da un segundo rechazo.' }]
+        : [{ t: 'Corregir el dato que SUNAT señala.' },
+           { t: 'Reenviar la misma boleta ' + c.numero + ' —no hay que emitir otra.' },
+           { t: 'Confirmar que SUNAT la acepte antes de cerrar la alerta.' }];
+      c.cta = esFactura ? 'Emitir factura nueva' : 'Corregir y reenviar ' + c.numero;
+    }
+
+    if (r.estado === 'proceso') {
+      c.mensajeSunat = d.resumen_ticket
+        ? 'Enviado en el resumen diario. SUNAT nos dio el trámite ' + d.resumen_ticket + ' y está procesando. El comprobante ya es válido para el cliente.'
+        : 'El comprobante se emitió y consumió su número, pero el envío no llegó a completarse. SUNAT todavía no lo tiene.';
+    }
+
+    return c;
+  }
+
+  // --- el negocio por dentro ------------------------------------------------
+
+  certificadoDe(n) {
+    const cert = n && n.cert;
+    if (!cert) {
+      return {
+        clase: 'note-warn', color: 'var(--warn)', titulo: 'Sin certificado digital cargado',
+        cuerpo: 'Este negocio no puede emitir hasta que se le cargue su certificado.',
+        vence: '—', firma: 'no configurada'
+      };
+    }
+    if (cert.vencido) {
+      return {
+        clase: 'note-warn', color: 'var(--err)',
+        titulo: 'Certificado vencido hace ' + Math.abs(cert.dias_restantes) + ' días',
+        cuerpo: 'Venció el ' + this.fechaLarga(cert.vence) + '. Sin certificado vigente no puede emitir nada.',
+        vence: this.fechaCorta(cert.vence) + '/' + this.partes(cert.vence).a, firma: 'bloqueada'
+      };
+    }
+    if (cert.por_vencer) {
+      return {
+        clase: 'note-warn', color: 'var(--warn)',
+        titulo: 'Certificado digital: vence en ' + cert.dias_restantes + ' días',
+        cuerpo: 'Vence el ' + this.fechaLarga(cert.vence) + '. Vencido no puede emitir nada: hay que pedirle el nuevo con tiempo.',
+        vence: this.fechaCorta(cert.vence) + '/' + this.partes(cert.vence).a, firma: 'vigente'
+      };
+    }
+    return {
+      clase: '', color: 'var(--ok)',
+      titulo: 'Certificado digital vigente',
+      cuerpo: 'Vence el ' + this.fechaLarga(cert.vence) + ', dentro de ' + cert.dias_restantes + ' días.',
+      vence: this.fechaCorta(cert.vence) + '/' + this.partes(cert.vence).a, firma: 'vigente'
+    };
+  }
+
+  actividadDe(detalle) {
+    if (!detalle) return [];
+    return detalle.actividad.map(d => {
+      const vacio = d.emitidos === 0;
+      const rc = d.resumenes.length
+        ? d.resumenes.map(x => x.identificador + ' · ' + x.estado).join(' / ')
+        : (vacio ? 'no emitió' : 'sin resumen enviado');
+      const malo = !vacio && !d.resumenes.length;
+      return {
+        dia: this.diaSemana(d.fecha).slice(0, 3) + ' ' + this.fechaCorta(d.fecha),
+        emitidos: String(d.emitidos),
+        monto: this.money(d.facturado),
+        rc: rc,
+        rcColor: malo ? 'var(--warn)' : 'var(--ink2)',
+        color: vacio ? 'var(--ink3)' : 'var(--ink2)'
+      };
+    });
+  }
+
+  renderVals() {
+    const S = this.state.screen;
+    const negs = this.negocios();
+    const comps = this.comprobantes();
+    const hoyISO = this.state.fecha;
+    const hoy = comps.filter(r => r.fecha === hoyISO);
+    const cuenta = e => hoy.filter(r => r.estado === e).length;
+
+    const alertas = this.alertasBase().map(a => {
+      const sv = this.sev(a.sev);
+      const asignado = this.state.asignaciones[a.id] || '';
+      const resuelta = !!this.state.resueltas[a.id];
+      const estado = resuelta ? 'resuelta' : (asignado ? 'asignada' : 'nueva');
+      const em = {
+        nueva: { label: 'Nueva', color: 'var(--err)', glifo: '▲' },
+        asignada: { label: 'Asignada a ' + asignado.split(' ')[0], color: 'var(--wait)', glifo: '◔' },
+        resuelta: { label: 'Resuelta', color: 'var(--ok)', glifo: '●' }
+      }[estado];
+      const existe = a.destino && comps.some(x => x.id === a.destino);
+      return {
+        raw: a, estado, negocio: this.nombreDe(a.neg), tipo: a.tipo, texto: a.texto, edad: a.edad, accion: a.accion,
+        sevColor: sv.color, sevGlifo: sv.glifo, sevLabel: sv.label,
+        estadoLabel: em.label, estadoColor: em.color, estadoGlifo: em.glifo,
+        quemado: !!a.quemado, siguiente: a.siguiente || '',
+        asignado, opacidad: resuelta ? '0.55' : '1',
+        btnLabel: resuelta ? 'Reabrir' : 'Resolver',
+        btnBg: resuelta ? 'var(--panel2)' : 'var(--jade)', btnFg: resuelta ? 'var(--ink2)' : '#fff',
+        asignar: e => this.setState(s => ({ asignaciones: Object.assign({}, s.asignaciones, { [a.id]: e.target.value }) })),
+        resolver: () => this.setState(s => ({ resueltas: Object.assign({}, s.resueltas, { [a.id]: !s.resueltas[a.id] }) })),
+        abrir: existe ? this.abrirComprobante(a.destino, 'alertas') : () => this.verNegocio(a.neg)
+      };
+    });
+    const abiertas = alertas.filter(a => a.estado !== 'resuelta');
+    const vista = this.state.vistaAlertas;
+    const visibles = vista === 'Abiertas' ? abiertas
+      : vista === 'Graves' ? abiertas.filter(a => a.sevLabel === 'Grave')
+      : vista === 'Mías' ? alertas.filter(a => a.asignado === 'Yo')
+      : alertas;
+
+    const navDef = [
+      { k: 'hoy', label: 'Hoy', short: 'Hoy' },
+      { k: 'alertas', label: 'Alertas', short: 'Alertas', badge: String(abiertas.length), grave: abiertas.some(a => a.sevLabel === 'Grave') },
+      { k: 'negocios', label: 'Negocios', short: 'Negocios' },
+      { k: 'comprobantes', label: 'Comprobantes', short: 'Comprobantes' }
+    ];
+    const activo = S === 'negocio' ? 'negocios' : S === 'comprobante' ? 'comprobantes' : S;
+    const navItems = navDef.map(n => ({
+      label: n.label, short: n.short, badge: n.badge && n.badge !== '0' ? n.badge : null,
+      badgeFg: n.grave ? 'var(--err)' : 'var(--ink2)', badgeBg: n.grave ? 'var(--err-bg)' : 'var(--line2)',
+      bg: n.k === activo ? 'var(--jade-bg)' : 'transparent',
+      fg: n.k === activo ? 'var(--jade-ink)' : 'var(--ink2)',
+      dot: n.k === activo ? 'var(--jade)' : 'var(--line)',
+      mobBorder: n.k === activo ? 'var(--jade)' : 'var(--line)',
+      go: () => this.setState({ screen: n.k })
+    }));
+
+    const estadoNeg = e => ({
+      ok: { label: 'Operando', color: 'var(--ok)', bg: 'var(--ok-bg)', glifo: '●' },
+      atencion: { label: 'Requiere atención', color: 'var(--warn)', bg: 'var(--warn-bg)', glifo: '◆' },
+      prueba: { label: 'Sin emitir todavía', color: 'var(--wait)', bg: 'var(--wait-bg)', glifo: '◔' }
+    }[e]);
+    const rcMeta = e => ({
+      aceptado: { label: 'Enviado y aceptado', color: 'var(--ok)', bg: 'var(--ok-bg)', glifo: '●' },
+      proceso: { label: 'Esperando a SUNAT', color: 'var(--wait)', bg: 'var(--wait-bg)', glifo: '◔' },
+      pendiente: { label: 'Sin enviar', color: 'var(--err)', bg: 'var(--err-bg)', glifo: '▲' }
+    }[e]);
+
+    const filasNegocios = negs.map(n => {
+      const rc = rcMeta(n.rc);
+      const inactivo = n.emitidos === 0;
+      return {
+        nombre: n.nombre, ruc: n.ruc, ciudad: n.ciudad, monto: this.money(n.monto),
+        emitidos: String(n.emitidos), emitidosColor: inactivo ? 'var(--err)' : 'var(--ink2)',
+        sinAceptar: n.sinAceptar === 0 ? '—' : String(n.sinAceptar),
+        sinAceptarColor: n.sinAceptar > 0 ? 'var(--warn)' : 'var(--ink3)',
+        rcLabel: rc.label, rcColor: rc.color, rcBg: rc.bg, rcGlifo: rc.glifo,
+        ultimo: n.ultimo,
+        stripe: n.rc === 'pendiente' || inactivo ? 'var(--err)' : n.sinAceptar > 0 ? 'var(--warn)' : 'transparent',
+        filaBg: inactivo ? 'var(--err-bg)' : 'var(--panel)',
+        abrir: () => this.verNegocio(n.id)
+      };
+    }).sort((a, b) => (a.stripe === 'transparent' ? 1 : 0) - (b.stripe === 'transparent' ? 1 : 0));
+
+    const bq = this.state.busquedaNegocio.toLowerCase();
+    const listaNegocios = negs.filter(n => !bq || n.nombre.toLowerCase().includes(bq) || n.ruc.includes(bq)).map(n => {
+      const en = estadoNeg(n.estado);
+      const pend = alertas.filter(a => a.raw.neg === n.id && a.estado !== 'resuelta');
+      return {
+        nombre: n.nombre, ruc: n.ruc, ciudad: n.ciudad, segmento: n.segmento, desde: n.desde,
+        emitidos: String(n.emitidos), emitidosColor: n.emitidos === 0 ? 'var(--err)' : 'var(--ink2)',
+        estadoLabel: en.label, estadoColor: en.color, estadoBg: en.bg, estadoGlifo: en.glifo,
+        pendientes: pend.length ? pend.length + (pend.length === 1 ? ' alerta abierta' : ' alertas abiertas') : 'Nada pendiente',
+        pendColor: pend.length ? 'var(--warn)' : 'var(--ink3)',
+        abrir: () => this.verNegocio(n.id)
+      };
+    });
+
+    const vacio = { id: '', nombre: '—', ruc: '', ciudad: '', segmento: '', desde: '', direccion: '', estado: 'prueba', cert: null, emitidos: 0, monto: 0, sinAceptar: 0, rc: 'pendiente', ultimo: '' };
+    const g0 = negs.find(n => n.id === this.state.negocioId) || negs[0] || vacio;
+    const gEstado = estadoNeg(g0.estado);
+    const det = this.state.detalle && this.state.detalleDe === g0.id ? this.state.detalle : null;
+    const series = det ? det.series : [];
+
+    const g = {
+      nombre: g0.nombre, ruc: g0.ruc, direccion: g0.direccion, segmento: g0.segmento, desde: g0.desde,
+      estadoLabel: gEstado.label, estadoColor: gEstado.color, estadoBg: gEstado.bg, estadoGlifo: gEstado.glifo,
+      actividad: this.actividadDe(det),
+      series: series.map(s => ({ serie: s.serie, uso: s.uso, siguiente: s.siguiente })),
+      notaSeries: series.length
+        ? 'La numeración de cada serie la reserva MINAT, no la caja. Un rechazo de factura quema el número: se sigue con el siguiente.'
+        : (det ? 'Este negocio todavía no tiene series abiertas.' : 'Cargando las series del negocio…'),
+      cert: this.certificadoDe(g0),
+      tasa: this.tasaDe(g0),
+      comprobantes: comps.filter(r => r.neg === g0.id).slice(0, 6).map(r => this.filaComprobante(r, 'negocio')),
+      /* El registro de accesos de soporte, que el negocio ve igual desde su
+         propio panel. Es la contrapartida de que sus comprobantes vivan en
+         un servidor que él no administra: puede mirar quién entró. */
+      accesos: (det ? det.accesos || [] : []).map(a => ({
+        quien: a.titulo,
+        cuando: this.fechaCorta(a.cuando) + ' ' + this.horaDe(a.cuando),
+        que: a.detalle || 'Sin cambios sobre los datos del negocio.',
+        desde: a.origen ? 'desde ' + a.origen : 'origen no registrado'
+      })),
+      sinAccesos: !det || !(det.accesos || []).length
+    };
+
+    const q = this.state.q.toLowerCase();
+    const filtradas = comps.filter(r =>
+      (!this.state.desde || r.fecha >= this.state.desde) &&
+      (this.state.negocioFiltro === 'Todos' || this.nombreDe(r.neg) === this.state.negocioFiltro) &&
+      (this.state.tipo === 'Todos' || r.doc === this.state.tipo) &&
+      (this.state.estadoFiltro === 'Todos' || r.estado === this.state.estadoFiltro) &&
+      (!q || (r.serie + '-' + r.num).toLowerCase().includes(q) || r.cliente.toLowerCase().includes(q))
+    );
+
+    const emitieron = negs.filter(n => n.emitidos > 0).length;
+    const totalMonto = negs.reduce((a, n) => a + n.monto, 0);
+    const titulos = {
+      hoy: ['Hoy', this.state.fecha
+        ? this.diaSemana(hoyISO) + ' ' + this.fechaLarga(hoyISO) + ' · ' + negs.length + ' negocios en MINAT'
+        : 'Leyendo el estado de la cartera…'],
+      alertas: ['Alertas', 'Lo que hay que resolver, priorizado'],
+      negocios: ['Negocios', 'Los negocios que facturan con MINAT'],
+      negocio: ['Detalle del negocio', g.nombre + (g.ruc ? ' · RUC ' + g.ruc : '')],
+      comprobantes: ['Comprobantes', 'Buscador global: por negocio, fecha, número o cliente'],
+      comprobante: ['Detalle del comprobante', 'Lo que se emitió y lo que respondió SUNAT']
+    };
+
+    const seg = this.state.soporteSeg;
+    const reloj = String(Math.floor(seg / 60)).padStart(2, '0') + ':' + String(seg % 60).padStart(2, '0');
+
+    return {
+      navItems, temaLabel: this.tema === 'oscuro' ? 'Oscuro' : 'Claro',
+      toggleTheme: () => this.setState({ tema: this.tema === 'oscuro' ? 'claro' : 'oscuro' }),
+      titulo: titulos[S][0], subtitulo: titulos[S][1],
+      op: { iniciales: 'OP', nombre: 'Operador', rol: 'Panel maestro · MINAT' },
+      fechaCorta: this.state.fecha ? this.diaSemana(hoyISO) + ' ' + this.fechaCorta(hoyISO) + '/' + this.partes(hoyISO).a : '',
+      relojLabel: this.state.reloj ? 'leído a las ' + this.state.reloj : 'leyendo…',
+      rowPad: (this.props.densidad === 'cómoda' ? '13px' : '9px'),
+
+      hayAviso: !!(this.state.cargando || this.state.fallo),
+      avisoTitulo: this.state.fallo ? 'No se pudo leer MINAT.' : 'Leyendo la cartera…',
+      avisoTexto: this.state.fallo || 'Pidiendo el panorama, los comprobantes y las alertas al servidor.',
+      reintentar: () => this.cargar(),
+
+      esHoy: S === 'hoy', esAlertas: S === 'alertas', esNegocios: S === 'negocios',
+      esNegocio: S === 'negocio', esComprobantes: S === 'comprobantes', esComprobante: S === 'comprobante',
+
+      enSoporte: !!this.state.soporte,
+      soporteNegocio: this.state.soporte ? this.nombreDe(this.state.soporte) : '',
+      soporteReloj: reloj,
+      salirSoporte: () => { clearInterval(this._t); this.setState({ soporte: null }); },
+      entrarSoporte: () => this.entrar(g0.id),
+      entrarSoporteDesdeComprobante: () => {
+        const r = comps.find(x => x.id === this.state.comprobanteId);
+        this.entrar(r ? r.neg : g0.id);
+      },
+
+      kpis: [
+        { label: 'Negocios', valor: String(negs.length), nota: emitieron + ' emitieron hoy', color: 'var(--ink)' },
+        { label: 'Comprobantes', valor: String(hoy.length), nota: hoy.filter(r => r.doc === 'Boleta').length + ' boletas · ' + hoy.filter(r => r.doc === 'Factura').length + ' facturas', color: 'var(--ink)' },
+        { label: 'Facturado hoy', valor: this.money(totalMonto), nota: 'IGV incluido', color: 'var(--ink)' },
+        { label: 'Aceptados', valor: String(cuenta('aceptado') + cuenta('observado')), nota: cuenta('observado') + ' con observaciones', color: 'var(--ok)' },
+        { label: 'En proceso', valor: String(cuenta('proceso')), nota: 'Esperando a SUNAT', color: 'var(--wait)' },
+        { label: 'Rechazados', valor: String(cuenta('rechazado')), nota: cuenta('rechazado') ? 'requieren acción' : 'ninguno hoy', color: cuenta('rechazado') ? 'var(--err)' : 'var(--ink3)' }
+      ],
+      alertasTop: abiertas.filter(a => a.sevLabel === 'Grave').slice(0, 3),
+      pendientesTexto: abiertas.length + ' alertas abiertas · ' + abiertas.filter(a => a.sevLabel === 'Grave').length + ' graves',
+      resumenNegociosTexto: (negs.length - emitieron) + ' sin emitir · ordenados por urgencia',
+      filasNegocios,
+      irAlertas: () => this.setState({ screen: 'alertas' }),
+      irNegocios: () => this.setState({ screen: 'negocios' }),
+      irComprobantes: () => this.setState({ screen: 'comprobantes', negocioFiltro: g0.nombre }),
+      noop: () => {},
+
+      alertas: visibles, alertasVacias: visibles.length === 0,
+      sinAsignar: String(abiertas.filter(a => !a.asignado).length),
+      filtrosAlerta: ['Abiertas', 'Graves', 'Mías', 'Todas'].map(v => {
+        const n = v === 'Abiertas' ? abiertas.length
+          : v === 'Graves' ? abiertas.filter(a => a.sevLabel === 'Grave').length
+          : v === 'Mías' ? alertas.filter(a => a.asignado === 'Yo').length
+          : alertas.length;
+        return {
+          label: v, n: String(n),
+          bg: vista === v ? 'var(--jade-bg)' : 'var(--panel2)',
+          fg: vista === v ? 'var(--jade-ink)' : 'var(--ink2)',
+          borde: vista === v ? 'var(--jade)' : 'var(--line)',
+          set: () => this.setState({ vistaAlertas: v })
+        };
+      }),
+
+      listaNegocios, conteoNegocios: String(listaNegocios.length),
+      mrr: this.money(negs.length * 60),
+      busquedaNegocio: this.state.busquedaNegocio,
+      setBusquedaNegocio: e => this.setState({ busquedaNegocio: e.target.value }),
+      altaAbierta: this.state.altaAbierta,
+      abrirAlta: () => this.setState({ altaAbierta: true }),
+      cerrarAlta: () => this.setState({ altaAbierta: false }),
+      camposAlta: [
+        { label: 'RUC', hint: '20123456789', font: "'IBM Plex Mono',monospace", ayuda: 'Once dígitos. Identifica al negocio en todo MINAT.' },
+        { label: 'Razón social', hint: 'CHIFA CUATRO DRAGONES SAC', font: 'inherit', ayuda: 'Tal como está inscrita. Un nombre corto hace que SUNAT rechace facturas.' },
+        { label: 'Nombre comercial', hint: 'Chifa Cuatro Dragones', font: 'inherit', ayuda: 'Es lo que ve el cliente en su comprobante.' },
+        { label: 'Dirección fiscal', hint: 'Jr. Lima 123, Puno', font: 'inherit', ayuda: 'Sede principal; los demás locales se agregan después.' },
+        { label: 'Segmento', hint: 'Restaurante', font: 'inherit', ayuda: 'Define el perfil del negocio, no una versión distinta del sistema.' },
+        { label: 'Clave del certificado', hint: '••••••••', font: "'IBM Plex Mono',monospace", ayuda: 'Abre el .pfx del negocio para firmar. No se muestra nunca más.' }
+      ],
+
+      g,
+      q: this.state.q, setQ: e => this.setState({ q: e.target.value }),
+      negocioFiltro: this.state.negocioFiltro, setNegocioFiltro: e => this.setState({ negocioFiltro: e.target.value }),
+      opcionesNegocio: negs.map(n => ({ v: n.nombre })),
+      tipo: this.state.tipo, setTipo: e => this.setState({ tipo: e.target.value }),
+      estadoFiltro: this.state.estadoFiltro, setEstadoFiltro: e => this.setState({ estadoFiltro: e.target.value }),
+      desde: this.state.desde, setDesde: e => this.setState({ desde: e.target.value }),
+      filas: filtradas.map(r => this.filaComprobante(r, 'comprobantes')),
+      sinResultados: filtradas.length === 0,
+      conteoFiltrado: String(filtradas.length),
+      totalFiltrado: this.money(filtradas.reduce((a, r) => a + r.monto, 0)),
+
+      c: this.detalleComprobante(),
+      volverComprobantes: () => this.setState({ screen: this.state.volverA })
+    };
+  }
+}
+</script>
+</body>
+</html>

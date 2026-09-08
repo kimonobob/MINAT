@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 
 from app.core.database import SesionLocal, crear_tablas
-from app.negocios.modelos import Segmento
+from app.negocios.modelos import TASA_IGV_GENERAL, Segmento
 from app.negocios.servicio import ErrorDeNegocio, crear_negocio
 
 
@@ -34,6 +34,11 @@ def main() -> None:
         choices=[s.value for s in Segmento],
     )
     analizador.add_argument("--establecimiento", default="0000", help="Código de local")
+    analizador.add_argument(
+        "--tasa-igv",
+        default=str(TASA_IGV_GENERAL),
+        help="Porcentaje de IGV con el que emite el negocio (18 es la tasa general)",
+    )
     analizador.add_argument("--certificado", default=None, help="Ruta al .pfx")
     analizador.add_argument("--certificado-password", default=None)
     args = analizador.parse_args()
@@ -53,6 +58,7 @@ def main() -> None:
             distrito=args.distrito,
             segmento=Segmento(args.segmento),
             codigo_establecimiento=args.establecimiento,
+            tasa_igv=args.tasa_igv,
         )
         if args.certificado:
             creado.negocio.certificado_ruta = args.certificado
@@ -65,6 +71,7 @@ def main() -> None:
 
     print(f"Negocio dado de alta: {creado.negocio.razon_social} ({creado.negocio.ruc})")
     print(f"Segmento: {creado.negocio.segmento}")
+    print(f"Tasa de IGV: {creado.negocio.tasa_igv:.2f}%")
     print()
     print("LLAVE DE ACCESO (se muestra una sola vez):")
     print(f"  {creado.llave}")

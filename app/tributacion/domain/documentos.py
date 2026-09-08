@@ -10,6 +10,12 @@ _PREFIJOS_SERIE = {
     TipoComprobante.BOLETA: "B",
 }
 
+# La nota de crédito no tiene prefijo propio: hereda el del documento que
+# corrige. Una nota sobre una boleta va en serie B, sobre una factura en F.
+# Por eso acá se admiten los dos, y la coherencia con el documento afectado
+# se valida aparte, en `validar_serie_de_nota`.
+_PREFIJOS_NOTA = ("B", "F")
+
 
 def validar_documento_identidad(tipo: TipoDocumentoIdentidad, numero: str) -> str:
     """Valida formato/longitud del documento según catálogo 06.
@@ -29,8 +35,61 @@ def validar_documento_identidad(tipo: TipoDocumentoIdentidad, numero: str) -> st
     return numero_limpio
 
 
+def validar_tasa_unica(items) -> None:
+    """Un comprobante, una tasa de IGV.
+
+    SUNAT lo rechaza con el código **3462**: "La tasa del IGV debe ser la
+    misma en todas las líneas o ítems del documento". No es una
+    interpretación nuestra; es lo que contesta el servicio.
+
+    Se valida acá y no después porque un rechazo cuesta caro: el
+    correlativo ya se gastó y queda un comprobante rechazado en el
+    registro. Mejor negarse antes de emitir.
+
+    Si el negocio vende a dos tasas —platos a la especial y otra cosa a la
+    general— tienen que ir en **dos comprobantes distintos**.
+    """
+    tasas = {f"{item.tasa_igv:.2f}" for item in items}
+    if len(tasas) > 1:
+        raise ValueError(
+            "Un comprobante no puede mezclar tasas de IGV: se encontraron "
+            + ", ".join(f"{t}%" for t in sorted(tasas))
+            + ". SUNAT lo rechaza (código 3462). Emite un comprobante por cada tasa."
+        )
+
+
+def validar_serie_de_nota(serie: str, tipo_afectado: TipoComprobante) -> str:
+    """La serie de una nota de crédito tiene que ser del mismo tipo que corrige.
+
+    Una nota en serie F sobre una boleta es un documento incoherente: SUNAT
+    la rechaza, y con razón. El prefijo lo manda el documento afectado.
+    """
+    normalizada = _serie_con_prefijo(serie, _PREFIJOS_NOTA, "NOTA_CREDITO")
+    esperado = _PREFIJOS_SERIE[tipo_afectado]
+    if normalizada[0] != esperado:
+        raise ValueError(
+            f"La nota de crédito de {tipo_afectado.name.lower()} {serie} debe ir en una serie "
+            f"{esperado}###, no {normalizada}: la serie de la nota sigue al documento que corrige"
+        )
+    return normalizada
+
+
+def _serie_con_prefijo(serie: str, prefijos: tuple[str, ...], nombre: str) -> str:
+    normalizada = (serie or "").strip().upper()
+    if len(normalizada) != 4 or normalizada[0] not in prefijos or not normalizada[1:].isdigit():
+        opciones = " o ".join(f"{p}###" for p in prefijos)
+        raise ValueError(
+            f"Serie inválida para {nombre}: debe tener 4 caracteres con formato "
+            f"{opciones}, se recibió '{serie}'"
+        )
+    return normalizada
+
+
 def validar_serie_comprobante(tipo: TipoComprobante, serie: str) -> str:
     """Valida serie electrónica: F### para factura, B### para boleta."""
+    if tipo == TipoComprobante.NOTA_CREDITO:
+        # Sin saber a qué documento corrige solo se puede exigir la forma.
+        return _serie_con_prefijo(serie, _PREFIJOS_NOTA, "NOTA_CREDITO")
     prefijo = _PREFIJOS_SERIE.get(tipo)
     if prefijo is None:
         raise ValueError(f"El tipo de comprobante {tipo.value} no tiene serie definida")

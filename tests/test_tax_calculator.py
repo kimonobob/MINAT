@@ -138,7 +138,7 @@ def test_exportacion_reconocida_sin_igv(comprobante_factory, cliente_ruc):
         "F001",
         cliente_ruc,
         [construir_item(precio_unitario="100.00", afectacion_igv=TipoAfectacionIGV.EXPORTACION)],
-    ).model_copy(update={"moneda": Moneda.USD})
+    ).model_copy(update={"moneda": Moneda.USD, "tipo_cambio": Decimal("3.756")})
     resultado = TaxCalculator().calcular(comprobante)
     assert resultado.totales.total_igv == Decimal("0.00")
     assert resultado.totales.total_exportacion == Decimal("100.00")

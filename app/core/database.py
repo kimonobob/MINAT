@@ -49,15 +49,105 @@ def _configurar_sqlite(conexion, _registro) -> None:
         cursor.close()
 
 
-def crear_tablas() -> None:
-    """Crea el esquema si no existe.
+def registrar_modelos() -> None:
+    """Importa los modelos para que `Base.metadata` los conozca.
 
-    Alcanza mientras el esquema solo crece. Cuando haya negocios en
-    producción hará falta una herramienta de migraciones.
+    Sin esto, `create_all` solo ve las tablas de los módulos que alguien
+    haya importado por casualidad, y el esquema sale a medias.
     """
-    from app.negocios import comprobantes, modelos  # noqa: F401  (registra los modelos)
+    from app.central import modelos as central_modelos  # noqa: F401
+    from app.core import usuarios  # noqa: F401
+    from app.negocios import (  # noqa: F401
+        accesos,
+        atencion,
+        comprobantes,
+        en_curso,
+        identidad,
+        modelos,
+        padron,
+        resumenes,
+        ticket,
+    )
+    from app.tributacion import cambio  # noqa: F401
 
+
+def crear_tablas() -> None:
+    """Deja el esquema listo, sin migraciones.
+
+    Hay dos caminos y la diferencia importa:
+
+    - **Con migraciones** (`migraciones/versions/`): es el camino de verdad.
+      Sabe crear, alterar, renombrar y rellenar, y deja constancia de en qué
+      revisión está cada instalación. Es lo que se usa en cualquier base con
+      datos de un cliente: `alembic upgrade head`.
+    - **Sin ellas**: crea las tablas que falten y nada más. Sirve para las
+      pruebas, que arrancan de cero en un archivo temporal, y para levantar
+      algo rápido en desarrollo.
+
+    Esta función hace lo segundo, y no más. Aplicar migraciones sola, en el
+    arranque del servicio y sin que nadie mire, sobre datos tributarios de
+    un tercero, es como se pierden datos: eso lo dispara una persona.
+
+    Con un matiz que importa en la app de escritorio: `create_all` crea las
+    tablas que falten, pero **nunca agrega una columna a una tabla que ya
+    existe**. En un servidor eso lo arregla Alembic; en la máquina de un
+    local, donde no hay nadie que corra migraciones, una base creada por una
+    versión vieja se quedaría sin las columnas nuevas y todo reventaría con
+    500. Por eso, después de crear, se reconcilian las columnas que falten.
+    """
+    registrar_modelos()
     Base.metadata.create_all(bind=motor)
+    _agregar_columnas_que_falten()
+
+
+def _agregar_columnas_que_falten() -> None:
+    """Le agrega a cada tabla las columnas nuevas del modelo que no tenga.
+
+    Es el punto ciego de `create_all`, y la causa de que una instalación
+    vieja se rompa al actualizar el programa. Solo AGREGA -nunca borra ni
+    cambia- así que no puede perder datos: una columna nueva nace en NULL, o
+    con su valor por defecto si no admite NULL.
+
+    No sustituye a Alembic para el servidor (renombrados, rellenos, cambios
+    de tipo); resuelve el único caso que se da en un SQLite de escritorio:
+    columnas que se sumaron entre una versión y la siguiente.
+    """
+    from sqlalchemy import inspect as inspeccionar
+    from sqlalchemy import text
+
+    inspector = inspeccionar(motor)
+    with motor.begin() as conexion:
+        for tabla in Base.metadata.sorted_tables:
+            if not inspector.has_table(tabla.name):
+                continue  # create_all ya la hizo entera
+            existentes = {col["name"] for col in inspector.get_columns(tabla.name)}
+            for columna in tabla.columns:
+                if columna.name in existentes:
+                    continue
+                tipo = columna.type.compile(dialect=motor.dialect)
+                ddl = f'ALTER TABLE "{tabla.name}" ADD COLUMN "{columna.name}" {tipo}'
+                if not columna.nullable:
+                    # SQLite exige un DEFAULT para agregar una columna NOT
+                    # NULL a una tabla con filas. Se toma el del modelo.
+                    ddl += f" NOT NULL DEFAULT {_literal_por_defecto(columna)}"
+                conexion.execute(text(ddl))
+
+
+def _literal_por_defecto(columna) -> str:
+    """El valor por defecto de una columna, escrito para un ALTER de SQLite."""
+    defecto = getattr(columna.default, "arg", None) if columna.default is not None else None
+    if callable(defecto) or defecto is None:
+        # Sin default explícito: lo neutro según el tipo.
+        return (
+            "''"
+            if "CHAR" in str(columna.type).upper() or "TEXT" in str(columna.type).upper()
+            else "0"
+        )
+    if isinstance(defecto, bool):
+        return "1" if defecto else "0"
+    if isinstance(defecto, (int, float)):
+        return str(defecto)
+    return "'" + str(defecto).replace("'", "''") + "'"
 
 
 def obtener_sesion() -> Iterator[Session]:
@@ -69,4 +159,11 @@ def obtener_sesion() -> Iterator[Session]:
         sesion.close()
 
 
-__all__ = ["Base", "SesionLocal", "crear_tablas", "motor", "obtener_sesion"]
+__all__ = [
+    "Base",
+    "SesionLocal",
+    "crear_tablas",
+    "motor",
+    "obtener_sesion",
+    "registrar_modelos",
+]

@@ -29,14 +29,17 @@ from __future__ import annotations
 
 import base64
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509 import Certificate
+from cryptography.x509.oid import NameOID
 from lxml import etree
 
+from app.tributacion.domain.tiempo import ZONA_HORARIA_PERU
 from app.tributacion.sunat import catalogos as cat
 from app.tributacion.sunat.xml_builder import ID_FIRMA
 
@@ -107,6 +110,25 @@ class CertificadoDigital:
         if not isinstance(llave, rsa.RSAPrivateKey):
             raise ErrorDeFirma("MINAT solo firma con llaves RSA")
         return cls(llave_privada=llave, certificado=certificado)
+
+    @property
+    def vence_el(self) -> date:
+        """Último día en que este certificado puede firmar, en hora de Perú.
+
+        Importa más de lo que parece: vencido, el negocio deja de poder
+        emitir de un día para otro, y renovarlo toma días.
+
+        La conversión a hora peruana no es un detalle. El certificado lleva
+        su vencimiento en UTC, y entre las 19:00 y la medianoche de Perú la
+        fecha UTC ya es la del día siguiente: leerla cruda haría que MINAT
+        contara un día de más todas las noches.
+        """
+        return self.certificado.not_valid_after_utc.astimezone(ZONA_HORARIA_PERU).date()
+
+    @property
+    def titular(self) -> str:
+        nombres = self.certificado.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
+        return nombres[0].value if nombres else ""
 
     @property
     def certificado_base64(self) -> str:

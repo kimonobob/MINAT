@@ -19,18 +19,22 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
     Text,
     UniqueConstraint,
+    select,
 )
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 
 from app.core.database import Base
 from app.negocios.modelos import Negocio
 from app.tributacion.domain.comprobante import ComprobanteCalculado
-from app.tributacion.domain.tiempo import ahora_peru
+from app.tributacion.domain.enums import TipoComprobante
+from app.tributacion.domain.resumen import ResumenDiario
+from app.tributacion.domain.tiempo import ahora_peru_naive
 from app.tributacion.sunat.cdr import ConstanciaRecepcion, EstadoComprobante
 
 IMPORTE = Numeric(14, 2)
@@ -49,6 +53,15 @@ class ComprobanteEmitido(Base):
         UniqueConstraint(
             "negocio_id", "tipo", "serie", "numero", name="uq_comprobante_por_negocio"
         ),
+        # La red bajo el cobro doble. Es único por negocio, y los nulos no
+        # chocan entre sí: quien no manda referencia —la caja de MINAT, un
+        # curl a mano— no queda limitado a un comprobante.
+        Index(
+            "uq_comprobante_por_referencia",
+            "negocio_id",
+            "referencia_externa",
+            unique=True,
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -59,13 +72,17 @@ class ComprobanteEmitido(Base):
     numero: Mapped[int] = mapped_column(Integer)
 
     fecha_emision: Mapped[date] = mapped_column(Date, index=True)
-    emitido_en: Mapped[datetime] = mapped_column(DateTime, default=ahora_peru)
+    emitido_en: Mapped[datetime] = mapped_column(DateTime, default=ahora_peru_naive)
 
     cliente_tipo_documento: Mapped[str] = mapped_column(String(1))
     cliente_numero_documento: Mapped[str] = mapped_column(String(20))
     cliente_nombre: Mapped[str] = mapped_column(String(1500))
 
     moneda: Mapped[str] = mapped_column(String(3), default="PEN")
+    # Solo si se cobró en otra moneda. Se guarda porque es lo que la nota
+    # de crédito tiene que copiar: una nota que revierte una factura en
+    # dólares con el tipo de cambio de HOY no revierte el mismo importe.
+    tipo_cambio: Mapped[str | None] = mapped_column(String(16), default=None)
     total_gravado: Mapped[Decimal] = mapped_column(IMPORTE, default=0)
     total_exonerado: Mapped[Decimal] = mapped_column(IMPORTE, default=0)
     total_inafecto: Mapped[Decimal] = mapped_column(IMPORTE, default=0)
@@ -78,11 +95,48 @@ class ComprobanteEmitido(Base):
     codigo_sunat: Mapped[str | None] = mapped_column(String(10), default=None)
     descripcion_sunat: Mapped[str | None] = mapped_column(String(500), default=None)
     observaciones_json: Mapped[str] = mapped_column(Text, default="[]")
+
+    # Las líneas tal como se calcularon. Sin esto el registro sabe cuánto se
+    # cobró pero no qué se vendió, y no se puede reimprimir un comprobante
+    # ni responder "el cliente dice que le cobraron de más".
+    items_json: Mapped[str] = mapped_column(Text, default="[]")
+
+    # El XML firmado que se envió y la constancia que volvió. El XML es el
+    # documento: el contribuyente está obligado a conservarlo, y sin él no
+    # hay nada que reenviar ni que entregarle al cliente.
+    xml_archivo: Mapped[str | None] = mapped_column(String(300), default=None)
+
+    # El "valor resumen" del papel: el ds:DigestValue del XML que se envió.
+    # Va en el ticket y dentro del QR (RS 113-2018, anexo 6.2 y 6.4).
+    hash_firma: Mapped[str | None] = mapped_column(String(200), default=None)
     cdr_archivo: Mapped[str | None] = mapped_column(String(300), default=None)
 
     # Para boletas: en qué resumen diario se informó. Vacío significa que
     # todavía no se informó, y eso es lo que dispara la alerta más grave.
+    #
+    # Son dos campos porque el resumen es asíncrono. Al enviarlo SUNAT
+    # devuelve un ticket, no una constancia: hasta consultarlo no se sabe si
+    # quedó informado. `resumen_ticket` dice "ya se envió, está en camino";
+    # `resumen_diario` dice "SUNAT lo aceptó". Marcar informado al enviar
+    # apagaría la alerta aunque el resumen terminara rechazado.
+    resumen_ticket: Mapped[str | None] = mapped_column(String(30), default=None, index=True)
     resumen_diario: Mapped[str | None] = mapped_column(String(20), default=None)
+
+    # Cómo llama a esta venta el sistema que la originó: el número de cuenta
+    # del POS del local, por ejemplo.
+    #
+    # Existe para que reintentar sea seguro. Cuando la caja pide emitir y no
+    # le llega respuesta —se cortó el wifi justo ahí— no puede saber si el
+    # comprobante salió o no. Sin esto, la cajera vuelve a darle a cobrar y
+    # el cliente termina con dos boletas; con esto, el segundo intento
+    # devuelve la misma que ya se emitió.
+    referencia_externa: Mapped[str | None] = mapped_column(String(60), default=None)
+
+    # Solo en las notas de crédito: qué documento corrigen, como
+    # "03-B001-00000016". Guardarlo acá permite dos cosas que si no
+    # costarían leer todos los XML: saber de un vistazo si una boleta ya
+    # fue anulada, y negarse a anularla dos veces.
+    afecta_a: Mapped[str | None] = mapped_column(String(30), default=None, index=True)
 
     negocio: Mapped[Negocio] = relationship()
 
@@ -95,6 +149,10 @@ class ComprobanteEmitido(Base):
         return json.loads(self.observaciones_json or "[]")
 
     @property
+    def items(self) -> list[dict]:
+        return json.loads(self.items_json or "[]")
+
+    @property
     def aceptado(self) -> bool:
         return self.estado != EstadoComprobante.RECHAZADO.value
 
@@ -103,6 +161,9 @@ class ComprobanteEmitido(Base):
         return {
             "comprobante": self.numeracion,
             "tipo": self.tipo,
+            # Solo en las notas de crédito: qué documento corrigen. Sin esto
+            # el panel muestra una anulación con la misma cara que una venta.
+            "afecta_a": self.afecta_a,
             "fecha_emision": self.fecha_emision.isoformat(),
             "emitido_en": self.emitido_en.isoformat(),
             "cliente": {
@@ -111,6 +172,7 @@ class ComprobanteEmitido(Base):
                 "nombre": self.cliente_nombre,
             },
             "moneda": self.moneda,
+            "tipo_cambio": self.tipo_cambio,
             "totales": {
                 "gravado": f"{self.total_gravado:.2f}",
                 "exonerado": f"{self.total_exonerado:.2f}",
@@ -124,9 +186,37 @@ class ComprobanteEmitido(Base):
             "aceptado": self.aceptado,
             "codigo_sunat": self.codigo_sunat,
             "descripcion_sunat": self.descripcion_sunat,
+            "items": self.items,
             "observaciones": self.observaciones,
+            "hash_firma": self.hash_firma,
+            "tiene_xml": bool(self.xml_archivo),
+            "tiene_cdr": bool(self.cdr_archivo),
+            "resumen_ticket": self.resumen_ticket,
             "resumen_diario": self.resumen_diario,
         }
+
+
+def _linea(item) -> dict:
+    """Una línea del comprobante, con los importes ya redondeados a texto.
+
+    Se guarda como texto y no como número por lo mismo que se recibe como
+    texto: un float en JSON reintroduce el error de redondeo que el motor
+    acaba de evitar.
+    """
+    return {
+        "codigo": item.codigo,
+        "descripcion": item.descripcion,
+        "unidad_medida": item.unidad_medida.value,
+        "cantidad": f"{item.cantidad:f}".rstrip("0").rstrip(".") or "0",
+        "precio_unitario": f"{item.precio_venta_unitario:.2f}",
+        "valor_unitario": f"{item.valor_unitario:.2f}",
+        "afectacion_igv": item.afectacion_igv.value,
+        "tasa_igv": f"{item.tasa_igv:.2f}",
+        "descuento": f"{item.descuento:.2f}",
+        "valor_venta": f"{item.valor_venta:.2f}",
+        "igv": f"{item.igv:.2f}",
+        "importe": f"{item.importe_final:.2f}",
+    }
 
 
 def registrar(
@@ -134,6 +224,9 @@ def registrar(
     calculado: ComprobanteCalculado,
     constancia: ConstanciaRecepcion | None,
     cdr_archivo: str | None = None,
+    xml_archivo: str | None = None,
+    hash_firma: str | None = None,
+    referencia_externa: str | None = None,
 ) -> ComprobanteEmitido:
     """Arma la fila a partir de lo emitido y lo que respondió SUNAT.
 
@@ -154,6 +247,9 @@ def registrar(
         cliente_numero_documento=comprobante.cliente.numero_documento,
         cliente_nombre=comprobante.cliente.nombre_razon_social,
         moneda=comprobante.moneda.value,
+        tipo_cambio=(
+            f"{comprobante.tipo_cambio:.3f}" if comprobante.tipo_cambio is not None else None
+        ),
         total_gravado=totales.total_gravado,
         total_exonerado=totales.total_exonerado,
         total_inafecto=totales.total_inafecto,
@@ -171,8 +267,84 @@ def registrar(
             ],
             ensure_ascii=False,
         ),
+        items_json=json.dumps([_linea(item) for item in calculado.items], ensure_ascii=False),
+        referencia_externa=referencia_externa,
+        afecta_a=(comprobante.nota.afectado.numeracion_con_tipo if comprobante.nota else None),
+        xml_archivo=xml_archivo,
+        hash_firma=hash_firma,
         cdr_archivo=cdr_archivo,
     )
 
 
-__all__ = ["ComprobanteEmitido", "registrar"]
+def _boletas_del_resumen(
+    sesion: Session, negocio: Negocio, resumen: ResumenDiario
+) -> list[ComprobanteEmitido]:
+    """Las filas que corresponden a las líneas del resumen.
+
+    Se buscan por (serie, número): es la única identidad que comparten el
+    resumen y el registro. Una línea que no encuentre su fila no es un
+    error del envío —el resumen ya viajó—, pero sí queda sin marcar, y la
+    alerta seguirá encendida hasta que alguien mire por qué.
+    """
+    claves = {(linea.serie, linea.numero) for linea in resumen.lineas}
+    if not claves:
+        return []
+    filas = sesion.scalars(
+        select(ComprobanteEmitido).where(
+            ComprobanteEmitido.negocio_id == negocio.id,
+            ComprobanteEmitido.fecha_emision == resumen.fecha_emision,
+            ComprobanteEmitido.tipo == TipoComprobante.BOLETA.value,
+        )
+    ).all()
+    return [fila for fila in filas if (fila.serie, fila.numero) in claves]
+
+
+def marcar_en_ticket(sesion: Session, negocio: Negocio, resumen: ResumenDiario, ticket: str) -> int:
+    """Anota el ticket en las boletas que viajaron en el resumen."""
+    filas = _boletas_del_resumen(sesion, negocio, resumen)
+    for fila in filas:
+        fila.resumen_ticket = ticket
+        sesion.add(fila)
+    return len(filas)
+
+
+def confirmar_resumen(sesion: Session, negocio: Negocio, ticket: str, identificador: str) -> int:
+    """SUNAT aceptó el resumen: las boletas quedan informadas."""
+    filas = sesion.scalars(
+        select(ComprobanteEmitido).where(
+            ComprobanteEmitido.negocio_id == negocio.id,
+            ComprobanteEmitido.resumen_ticket == ticket,
+        )
+    ).all()
+    for fila in filas:
+        fila.resumen_diario = identificador[:20]
+        sesion.add(fila)
+    return len(filas)
+
+
+def liberar_ticket(sesion: Session, negocio: Negocio, ticket: str) -> int:
+    """SUNAT rechazó el resumen: las boletas vuelven a estar sin informar.
+
+    Se borra el ticket a propósito. Dejarlo puesto apagaría la alerta de
+    "boletas sin informar" con un resumen que SUNAT no aceptó, que es
+    exactamente el error que el panel existe para evitar.
+    """
+    filas = sesion.scalars(
+        select(ComprobanteEmitido).where(
+            ComprobanteEmitido.negocio_id == negocio.id,
+            ComprobanteEmitido.resumen_ticket == ticket,
+        )
+    ).all()
+    for fila in filas:
+        fila.resumen_ticket = None
+        sesion.add(fila)
+    return len(filas)
+
+
+__all__ = [
+    "ComprobanteEmitido",
+    "confirmar_resumen",
+    "liberar_ticket",
+    "marcar_en_ticket",
+    "registrar",
+]

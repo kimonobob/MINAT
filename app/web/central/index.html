@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Instalaciones · MINAT Central</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=Chivo+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/marca/marca.css">
+<script src="/marca/quipu.js"></script>
+<style>
+/* =====================================================================
+   El tablero de las instalaciones.
+
+   Una decisión de fondo sobre el orden: NO van alfabéticas ni por fecha.
+   Van por **quién necesita atención**. Con veinte locales, el que importa
+   es el que dejó de reportar o el que tiene el certificado por vencer; el
+   resto puede esperar. Un tablero ordenado por nombre obliga a leerlo
+   entero todos los días, y un tablero que hay que leer entero no se lee.
+   ===================================================================== */
+
+/* Los colores, la tipografía y las piezas salen de /marca/marca.css.
+   Acá solo queda lo propio de este tablero. Tener una segunda paleta
+   local es como se rompe un sistema de marca: no de golpe, sino un
+   #f4f4f2 a la vez. */
+*{ box-sizing:border-box; }
+
+
+.cinta{
+  display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+  padding:13px 22px; background:var(--papel); box-shadow:inset 0 -1px 0 var(--linea);
+  position:sticky; top:0; z-index:5;
+}
+.marca{ display:flex; align-items:center; }
+
+.cinta .der{ margin-left:auto; display:flex; align-items:center; gap:10px; }
+.chip{
+  font-family:var(--cifra); font-size:11.5px; background:var(--papel-2);
+  border:1px solid var(--linea); border-radius:var(--radio-s); padding:4px 9px;
+  color:var(--tinta-2);
+}
+.chip b{ font-weight:700; }
+button{
+  font:inherit; font-weight:600; cursor:pointer; border:1px solid var(--linea-firme);
+  background:var(--papel); border-radius:var(--radio-s); padding:6px 12px; color:var(--cordel);
+  transition:background .12s, border-color .12s;
+}
+button:hover{ background:var(--jade-tenue); border-color:var(--jade-claro); }
+
+.envoltura{ max-width:1100px; margin:22px auto; padding:0 22px; }
+.aviso{ padding:14px 16px; border-radius:8px; background:var(--coch-tenue); color:var(--cochinilla); margin-bottom:16px; }
+
+.local{
+  background:var(--papel); border-radius:9px; margin-bottom:12px;
+  box-shadow:0 1px 2px rgba(0,0,0,.04); overflow:hidden;
+  border-left:4px solid transparent;
+}
+.local.caida{ border-left-color:var(--cochinilla); }
+.local.atencion{ border-left-color:var(--espera); }
+.local.bien{ border-left-color:var(--nudo); }
+
+.cab{ display:flex; align-items:center; gap:12px; padding:14px 18px; flex-wrap:wrap; }
+.nombre{ font-weight:600; font-size:15px; letter-spacing:-.01em; color:var(--cordel); }
+.nombre small{ display:block; font-weight:400; color:var(--tinta-3); font-size:12px; margin-top:2px; }
+.pastilla{
+  font-size:11.5px; font-weight:600; padding:3px 9px; border-radius:999px; white-space:nowrap;
+}
+.p-ok{ background:var(--nudo-tenue); color:var(--jade); }
+.p-alerta{ background:var(--espera-tenue); color:var(--espera); }
+.p-mal{ background:var(--coch-tenue); color:var(--cochinilla); }
+.cab .der{ margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+
+.datos{
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(126px,1fr));
+  gap:1px; background:var(--linea); box-shadow:inset 0 1px 0 var(--linea);
+}
+.dato{ background:var(--papel); padding:11px 18px; }
+.dato .k{ font-family:var(--cifra); font-size:10.5px; color:var(--tinta-3); text-transform:uppercase; letter-spacing:.12em; }
+.dato .v{ font-size:16px; font-weight:600; font-family:var(--cifra); font-variant-numeric:tabular-nums; margin-top:3px; }
+.dato .v.mal{ color:var(--cochinilla); }
+.dato .v.alerta{ color:var(--espera); }
+
+.motivos{ padding:10px 18px; background:var(--fondo); font-size:12.5px; color:var(--tinta-2); }
+.motivos span{ display:block; padding:2px 0; }
+.vacio{ padding:40px; text-align:center; color:var(--tinta-3); }
+</style>
+</head>
+<body>
+
+<div class="cinta">
+  <div class="marca" id="bloqueo"></div>
+  <span class="m-etiqueta">Central</span>
+  <span class="chip" id="resumen">—</span>
+  <div class="der">
+    <span class="chip" id="reloj">—</span>
+    <button id="refrescar">Refrescar</button>
+    <button id="salir">Cambiar llave</button>
+  </div>
+</div>
+
+<div class="envoltura">
+  <div id="avisos"></div>
+  <div id="lista"></div>
+</div>
+
+<script>
+/* =====================================================================
+   Este tablero solo LEE. No hay un botón que emita nada, y es a
+   propósito: emitir por cuenta de un contribuyente desde acá sería otra
+   figura ante SUNAT. La línea se defiende mejor si el botón no existe.
+   ===================================================================== */
+
+const API = '/api/v1/central';
+const GUARDADO = 'minat_llave_operador';   // la misma que usa la consola
+const $ = id => document.getElementById(id);
+
+let llave = '';
+
+function pedirLlave() {
+  let k = localStorage.getItem(GUARDADO) || '';
+  if (!k) {
+    k = (prompt('Llave de administración de MINAT') || '').trim();
+    if (k) localStorage.setItem(GUARDADO, k);
+  }
+  return k;
+}
+
+async function traer(ruta) {
+  const r = await fetch(API + ruta, { headers: { Authorization: 'Bearer ' + llave } });
+  if (r.status === 401) {
+    localStorage.removeItem(GUARDADO);
+    throw new Error('El servidor no reconoce esa llave. Refresca para escribir otra.');
+  }
+  if (!r.ok) throw new Error('MINAT respondió ' + r.status);
+  return r.json();
+}
+
+const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+function haceCuanto(minutos) {
+  if (minutos === null || minutos === undefined) return 'nunca reportó';
+  if (minutos < 1) return 'recién';
+  if (minutos < 60) return 'hace ' + minutos + ' min';
+  const h = Math.floor(minutos / 60);
+  if (h < 24) return 'hace ' + h + ' h';
+  return 'hace ' + Math.floor(h / 24) + ' día(s)';
+}
+
+/* Por qué este local necesita atención, en orden de gravedad. Lo que
+   devuelve manda el color del borde y lo que se lee debajo. */
+function motivos(inst) {
+  const razones = [];
+  if (!inst.en_linea) {
+    razones.push({ grave: true, texto: 'No reporta: ' + haceCuanto(inst.callada_hace_minutos)
+      + '. La máquina del local puede estar apagada.' });
+  }
+  (inst.negocios || []).forEach(n => {
+    if (n.pendientes_de_envio) {
+      razones.push({ grave: true, texto: n.pendientes_de_envio
+        + ' comprobante(s) emitidos que SUNAT no recibió. Hay que reintentar el envío.' });
+    }
+    if (n.boletas_sin_informar) {
+      razones.push({ grave: true, texto: n.boletas_sin_informar
+        + ' boleta(s) de días anteriores sin informar. El resumen diario tiene plazo.' });
+    }
+    const c = n.certificado;
+    if (c && c.dias_restantes !== undefined && c.dias_restantes !== null) {
+      if (c.dias_restantes < 0) {
+        razones.push({ grave: true, texto: 'El certificado venció. El local no puede emitir.' });
+      } else if (c.dias_restantes <= 30) {
+        razones.push({ grave: false, texto: 'El certificado vence en ' + c.dias_restantes + ' día(s).' });
+      }
+    }
+    if (n.alertas && n.alertas.criticas) {
+      razones.push({ grave: true, texto: n.alertas.criticas + ' alerta(s) crítica(s) en su panel.' });
+    }
+  });
+  if (inst.al_dia === false) {
+    razones.push({ grave: false, texto: 'Versión ' + inst.version + ', el central va por la '
+      + inst.version_central + '. Veinte locales con versiones distintas son veinte productos.' });
+  }
+  if (inst.ambiente && inst.ambiente !== 'produccion') {
+    razones.push({ grave: false, texto: 'Sigue apuntando a ' + inst.ambiente + ', no a producción.' });
+  }
+  if (inst.respaldo_configurado === false) {
+    razones.push({ grave: false, texto: 'Sin respaldo configurado: los XML solo viven en esa PC.' });
+  }
+  return razones;
+}
+
+function pintar(datos) {
+  $('resumen').innerHTML = '<b>' + datos.en_linea + '</b> de <b>' + datos.cantidad
+    + '</b> en línea'
+    + (datos.atrasadas ? ' · <b>' + datos.atrasadas + '</b> con versión vieja' : '');
+  $('reloj').textContent = new Date().toLocaleTimeString('es-PE');
+
+  if (!datos.cantidad) {
+    $('lista').innerHTML = '<div class="vacio">Todavía no hay instalaciones dadas de alta.<br>'
+      + 'Se registran con <code>POST /api/v1/central/instalaciones</code>.</div>';
+    return;
+  }
+
+  $('lista').innerHTML = datos.instalaciones.map(inst => {
+    const razones = motivos(inst);
+    const grave = razones.some(r => r.grave);
+    const clase = !inst.en_linea || grave ? 'caida' : (razones.length ? 'atencion' : 'bien');
+    const n = (inst.negocios || [])[0] || {};
+
+    /* El estado va con el nudo del sistema, no con un punto de color:
+       así se distingue impreso y para quien no separa verde de rojo. */
+    const pastilla = !inst.en_linea
+      ? Quipu.estado('rechazado', 'Sin señal')
+      : (grave ? Quipu.estado('rechazado', 'Requiere atención')
+        : (razones.length ? Quipu.estado('enviado', 'Revisar')
+          : Quipu.estado('aceptado', 'Operando')));
+
+    return `<div class="local ${clase}">
+      <div class="cab">
+        <div class="nombre">${esc(inst.nombre)}
+          <small>RUC ${esc(inst.ruc)}${n.nombre ? ' · ' + esc(n.nombre) : ''}</small></div>
+        <div class="der">
+          ${inst.version ? `<span class="chip" style="${inst.al_dia === false ? 'color:var(--espera);font-weight:700' : ''}">v${esc(inst.version)}</span>` : ''}
+          ${inst.ambiente ? `<span class="chip">${esc(inst.ambiente)}</span>` : ''}
+          <span class="chip">${esc(haceCuanto(inst.callada_hace_minutos))}</span>
+          ${pastilla}
+        </div>
+      </div>
+      <div class="datos">
+        <div class="dato"><div class="k">Emitidos hoy</div>
+          <div class="v">${n.emitidos_hoy === undefined ? '—' : n.emitidos_hoy}</div></div>
+        <div class="dato"><div class="k">Facturado</div>
+          <div class="v">${n.facturado_hoy === undefined ? '—' : 'S/' + esc(n.facturado_hoy)}</div></div>
+        <div class="dato"><div class="k">IGV</div>
+          <div class="v">${n.tasa_igv ? esc(n.tasa_igv) + '%' : '—'}</div></div>
+        <div class="dato"><div class="k">Sin enviar</div>
+          <div class="v ${n.pendientes_de_envio ? 'mal' : ''}">${n.pendientes_de_envio || 0}</div></div>
+        <div class="dato"><div class="k">Sin informar</div>
+          <div class="v ${n.boletas_sin_informar ? 'mal' : ''}">${n.boletas_sin_informar || 0}</div></div>
+        <div class="dato"><div class="k">Certificado</div>
+          <div class="v ${n.certificado && n.certificado.dias_restantes <= 30 ? 'alerta' : ''}">${
+            n.certificado && n.certificado.dias_restantes !== undefined
+              ? n.certificado.dias_restantes + 'd' : '—'}</div></div>
+      </div>
+      ${razones.length ? `<div class="motivos">${razones.map(r =>
+        '<span>' + (r.grave ? '▲ ' : '◆ ') + esc(r.texto) + '</span>').join('')}</div>` : ''}
+    </div>`;
+  }).join('');
+}
+
+async function cargar() {
+  llave = pedirLlave();
+  if (!llave) {
+    $('avisos').innerHTML = '<div class="aviso">Sin llave no se puede leer el tablero.</div>';
+    return;
+  }
+  try {
+    $('avisos').innerHTML = '';
+    pintar(await traer('/instalaciones'));
+  } catch (e) {
+    $('avisos').innerHTML = '<div class="aviso">' + esc(e.message) + '</div>';
+  }
+}
+
+$('bloqueo').innerHTML = Quipu.bloqueo(26);
+
+$('refrescar').onclick = cargar;
+$('salir').onclick = () => { localStorage.removeItem(GUARDADO); location.reload(); };
+
+cargar();
+// Un tablero que hay que refrescar a mano no se mira. Cada minuto alcanza:
+// los locales reportan cada diez.
+setInterval(cargar, 60000);
+</script>
+</body>
+</html>

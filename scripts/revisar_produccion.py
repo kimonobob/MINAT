@@ -1,0 +1,313 @@
+"""Revisa si esta instalación está en condiciones de emitir de verdad.
+
+    python -m scripts.revisar_produccion
+
+No prueba el código —para eso están las pruebas— sino la **instalación**:
+la configuración, los certificados, los permisos y lo que ya está emitido.
+Es lo que hay que correr antes de decir "está listo", y también de vez en
+cuando después, porque una instalación se desconfigura sola con el tiempo.
+
+Cada revisión termina en uno de tres estados:
+
+    BIEN     así tiene que estar
+    OJO      funciona, pero conviene mirarlo
+    GRAVE    no salgas a producción con esto
+
+Devuelve código de salida distinto de cero si hay algo GRAVE, para poder
+encadenarlo en un arranque o en un despliegue.
+"""
+
+from __future__ import annotations
+
+import sys
+from datetime import timedelta
+from pathlib import Path
+
+from sqlalchemy import func, select
+
+from app.core.config import settings
+from app.core.database import SesionLocal, crear_tablas
+from app.core.secretos import esta_cifrado, hay_llave
+from app.negocios.comprobantes import ComprobanteEmitido
+from app.negocios.consultas import vigencia_certificado
+from app.negocios.modelos import Negocio
+from app.tributacion.domain.enums import TipoComprobante
+from app.tributacion.domain.tiempo import fecha_emision_peru
+from app.tributacion.sunat.cdr import EstadoComprobante
+
+BIEN, OJO, GRAVE = "BIEN ", " OJO ", "GRAVE"
+
+# Días de plazo para informar las boletas en el resumen diario.
+PLAZO_RESUMEN = 7
+
+
+class Revision:
+    def __init__(self) -> None:
+        self.hallazgos: list[tuple[str, str, str]] = []
+
+    def anotar(self, estado: str, titulo: str, detalle: str = "") -> None:
+        self.hallazgos.append((estado, titulo, detalle))
+
+    @property
+    def graves(self) -> int:
+        return sum(1 for e, _, _ in self.hallazgos if e == GRAVE)
+
+    def imprimir(self) -> None:
+        ancho = max(len(t) for _, t, _ in self.hallazgos)
+        for estado, titulo, detalle in self.hallazgos:
+            print(f"  [{estado}] {titulo.ljust(ancho)}  {detalle}")
+
+
+def revisar_ambiente(r: Revision) -> None:
+    if settings.SUNAT_ENV.lower().startswith("prod"):
+        r.anotar(BIEN, "Ambiente SUNAT", "producción")
+    else:
+        r.anotar(
+            OJO,
+            "Ambiente SUNAT",
+            f"{settings.SUNAT_ENV}: lo emitido no tiene valor legal",
+        )
+
+    if settings.es_desarrollo:
+        r.anotar(OJO, "APP_ENV", "development: pon 'production' en el servidor")
+        # Con APP_ENV=development el modo depuración está encendido a
+        # propósito y no puede quedarse así al pasar a producción: se ignora
+        # fuera de desarrollo por diseño. Marcarlo GRAVE acá sería gritar en
+        # falso, y un chequeo que exagera se deja de leer.
+        r.anotar(OJO, "Modo depuración", "encendido, como corresponde en desarrollo")
+    else:
+        r.anotar(BIEN, "APP_ENV", settings.APP_ENV)
+        if settings.debug_efectivo:  # pragma: no cover - imposible por construcción
+            r.anotar(GRAVE, "Modo depuración", "encendido fuera de desarrollo")
+        else:
+            r.anotar(BIEN, "Modo depuración", "apagado: los errores no revelan el servidor")
+
+
+def revisar_exposicion(r: Revision) -> None:
+    """Cómo está expuesto el servicio a la red."""
+    publico = settings.APP_HOST in ("0.0.0.0", "::")
+    if not publico:
+        r.anotar(BIEN, "Escucha en", f"{settings.APP_HOST}: solo desde esta máquina o el proxy")
+    elif settings.APP_PROXY:
+        r.anotar(BIEN, "Escucha en", "toda la red, con proxy declarado delante")
+    else:
+        r.anotar(
+            GRAVE,
+            "Escucha en",
+            "toda la red SIN proxy: las llaves viajarían en claro",
+        )
+
+    if settings.APP_PROXY and not publico:
+        r.anotar(
+            OJO,
+            "APP_PROXY",
+            "encendido pero escuchando en local: revisa que el proxy exista",
+        )
+
+
+def revisar_migraciones(r: Revision) -> None:
+    """Que la base esté en la última revisión.
+
+    Una instalación con el esquema atrasado falla en cuanto el código nuevo
+    toque una columna que allá no existe — y falla emitiendo, que es el
+    peor momento.
+    """
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+    from sqlalchemy import inspect
+
+    from app.core.database import motor
+
+    try:
+        guion = ScriptDirectory.from_config(Config("alembic.ini"))
+        ultima = guion.get_current_head()
+    except Exception as error:
+        r.anotar(OJO, "Migraciones", f"no se pudieron leer: {error}")
+        return
+
+    inspector = inspect(motor)
+    if "alembic_version" not in inspector.get_table_names():
+        r.anotar(
+            GRAVE,
+            "Migraciones",
+            "esta base nunca se migró: corre alembic upgrade head",
+        )
+        return
+
+    with motor.connect() as conexion:
+        actual = conexion.exec_driver_sql("select version_num from alembic_version").scalar()
+
+    if actual == ultima:
+        r.anotar(BIEN, "Migraciones", f"al día ({actual})")
+    else:
+        r.anotar(GRAVE, "Migraciones", f"la base está en {actual}, el código en {ultima}")
+
+
+def revisar_secretos(r: Revision, sesion) -> None:
+    negocios = list(sesion.scalars(select(Negocio)))
+    if not hay_llave():
+        r.anotar(
+            GRAVE if len(negocios) > 1 else OJO,
+            "Llave maestra",
+            "sin configurar: las contraseñas quedan en claro en la base",
+        )
+    else:
+        r.anotar(BIEN, "Llave maestra", "configurada")
+
+    en_claro = [
+        n.ruc
+        for n in negocios
+        if n.certificado_password_cifrada and not esta_cifrado(n.certificado_password_cifrada)
+    ]
+    if en_claro:
+        r.anotar(
+            GRAVE,
+            "Secretos en la base",
+            f"{len(en_claro)} en claro: corre python -m scripts.cifrar_secretos --aplicar",
+        )
+    elif negocios:
+        r.anotar(BIEN, "Secretos en la base", "cifrados")
+
+
+def revisar_llaves(r: Revision) -> None:
+    if not settings.MINAT_ADMIN_KEY:
+        r.anotar(OJO, "Panel maestro", "sin MINAT_ADMIN_KEY: está apagado")
+    elif len(settings.MINAT_ADMIN_KEY) < 32:
+        r.anotar(GRAVE, "Llave de administración", "demasiado corta para ser adivinable")
+    else:
+        r.anotar(BIEN, "Llave de administración", "presente")
+
+
+def revisar_respaldo(r: Revision) -> None:
+    if not settings.MINAT_RESPALDO_RUTA:
+        r.anotar(
+            GRAVE,
+            "Respaldo",
+            "sin configurar: los XML y CDR solo viven en este disco",
+        )
+        return
+    carpeta = Path(settings.MINAT_RESPALDO_RUTA).expanduser()
+    try:
+        carpeta.mkdir(parents=True, exist_ok=True)
+        prueba = carpeta / ".minat-escritura"
+        prueba.write_text("ok", encoding="utf-8")
+        prueba.unlink()
+        r.anotar(BIEN, "Respaldo", f"se puede escribir en {carpeta}")
+    except OSError as error:
+        r.anotar(GRAVE, "Respaldo", f"configurado pero NO se puede escribir: {error}")
+
+
+def revisar_negocios(r: Revision, sesion) -> None:
+    negocios = list(sesion.scalars(select(Negocio)))
+    if not negocios:
+        r.anotar(OJO, "Negocios", "ninguno dado de alta todavía")
+        return
+    r.anotar(BIEN, "Negocios", f"{len(negocios)} dado(s) de alta")
+
+    hoy = fecha_emision_peru()
+    for negocio in negocios:
+        if not negocio.certificado_ruta:
+            r.anotar(GRAVE, f"Certificado {negocio.ruc}", "sin cargar: no puede emitir")
+            continue
+        vigencia = vigencia_certificado(negocio, hoy)
+        if vigencia is None:
+            r.anotar(GRAVE, f"Certificado {negocio.ruc}", "no se puede abrir (¿contraseña?)")
+        elif vigencia["vencido"]:
+            r.anotar(GRAVE, f"Certificado {negocio.ruc}", f"VENCIDO el {vigencia['vence']}")
+        elif vigencia["dias_restantes"] <= 30:
+            r.anotar(
+                OJO,
+                f"Certificado {negocio.ruc}",
+                f"vence en {vigencia['dias_restantes']} día(s)",
+            )
+        else:
+            r.anotar(BIEN, f"Certificado {negocio.ruc}", f"vence en {vigencia['dias_restantes']} d")
+
+        if settings.SUNAT_ENV.lower().startswith("prod") and not (
+            negocio.sunat_usuario or settings.SUNAT_USER
+        ):
+            r.anotar(GRAVE, f"Clave SOL {negocio.ruc}", "falta: no podrá emitir en producción")
+
+
+def revisar_pendientes(r: Revision, sesion) -> None:
+    """Lo que ya pasó y sigue sin resolverse."""
+    hoy = fecha_emision_peru()
+
+    sin_enviar = (
+        sesion.scalar(
+            select(func.count(ComprobanteEmitido.id)).where(
+                ComprobanteEmitido.estado == EstadoComprobante.PENDIENTE.value
+            )
+        )
+        or 0
+    )
+    if sin_enviar:
+        r.anotar(GRAVE, "Comprobantes sin llegar a SUNAT", f"{sin_enviar} pendiente(s)")
+    else:
+        r.anotar(BIEN, "Comprobantes sin llegar a SUNAT", "ninguno")
+
+    vencidas = (
+        sesion.scalar(
+            select(func.count(ComprobanteEmitido.id)).where(
+                ComprobanteEmitido.tipo == TipoComprobante.BOLETA.value,
+                ComprobanteEmitido.fecha_emision < hoy - timedelta(days=PLAZO_RESUMEN),
+                ComprobanteEmitido.resumen_ticket.is_(None),
+                ComprobanteEmitido.resumen_diario.is_(None),
+                ComprobanteEmitido.estado != EstadoComprobante.RECHAZADO.value,
+            )
+        )
+        or 0
+    )
+    sin_informar = (
+        sesion.scalar(
+            select(func.count(ComprobanteEmitido.id)).where(
+                ComprobanteEmitido.tipo == TipoComprobante.BOLETA.value,
+                ComprobanteEmitido.fecha_emision < hoy,
+                ComprobanteEmitido.resumen_ticket.is_(None),
+                ComprobanteEmitido.resumen_diario.is_(None),
+                ComprobanteEmitido.estado != EstadoComprobante.RECHAZADO.value,
+            )
+        )
+        or 0
+    )
+    if vencidas:
+        r.anotar(
+            GRAVE,
+            "Boletas fuera de plazo",
+            f"{vencidas} pasaron los {PLAZO_RESUMEN} días: ya es infracción",
+        )
+    elif sin_informar:
+        r.anotar(OJO, "Boletas sin informar", f"{sin_informar} de días anteriores, en plazo")
+    else:
+        r.anotar(BIEN, "Boletas sin informar", "ninguna")
+
+
+def main() -> int:
+    crear_tablas()
+    revision = Revision()
+    sesion = SesionLocal()
+    try:
+        revisar_ambiente(revision)
+        revisar_exposicion(revision)
+        revisar_migraciones(revision)
+        revisar_secretos(revision, sesion)
+        revisar_llaves(revision)
+        revisar_respaldo(revision)
+        revisar_negocios(revision, sesion)
+        revisar_pendientes(revision, sesion)
+    finally:
+        sesion.close()
+
+    print(f"\nMINAT {settings.APP_VERSION} — revisión de instalación\n")
+    revision.imprimir()
+    graves = revision.graves
+    print()
+    if graves:
+        print(f"  {graves} punto(s) GRAVE: no salgas a producción así.")
+    else:
+        print("  Nada grave. Revisa igual los OJO antes de emitir de verdad.")
+    return 1 if graves else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

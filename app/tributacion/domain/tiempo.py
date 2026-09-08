@@ -16,6 +16,27 @@ def ahora_peru() -> datetime:
     return datetime.now(ZONA_HORARIA_PERU)
 
 
+def ahora_peru_naive() -> datetime:
+    """La misma hora peruana, pero sin la etiqueta de zona.
+
+    Es lo que se guarda en la base, y la razón es de portabilidad, no de
+    gusto: las columnas DateTime no llevan zona. SQLite descarta el desfase
+    en silencio y guarda la hora de Lima —que es lo correcto—, pero
+    PostgreSQL, con TIMESTAMP WITHOUT TIME ZONE, **convierte según la zona
+    de la sesión**: en un servidor en UTC, las 11:41 de Lima quedarían
+    guardadas como las 16:41.
+
+    Eso no se nota en pruebas y aparece el día que el sistema se muda a un
+    VPS: horas de emisión corridas cinco horas y, peor, comparaciones de
+    tiempo que empiezan a dar media hora de más —lo suficiente para dar por
+    caída una instalación que está reportando bien.
+
+    Guardando siempre la hora de Lima sin zona, los dos motores hacen lo
+    mismo y no hay nada que interpretar.
+    """
+    return ahora_peru().replace(tzinfo=None)
+
+
 def fecha_emision_peru() -> date:
     return ahora_peru().date()
 

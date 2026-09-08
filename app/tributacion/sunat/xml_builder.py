@@ -28,8 +28,8 @@ _BASE_POR_AFECTACION = {
 }
 
 
-def _registrar_prefijos() -> None:
-    ET.register_namespace("", cat.NS_INVOICE)
+def _registrar_prefijos(raiz_ns: str = cat.NS_INVOICE) -> None:
+    ET.register_namespace("", raiz_ns)
     ET.register_namespace("cac", cat.NS_CAC)
     ET.register_namespace("cbc", cat.NS_CBC)
     ET.register_namespace("ext", cat.NS_EXT)
@@ -54,6 +54,11 @@ def _cac(padre: ET.Element, nombre: str) -> ET.Element:
 def importe(valor: Decimal) -> str:
     """Formato n(12,2): siempre dos decimales."""
     return f"{valor:.2f}"
+
+
+def tasa_de_cambio(valor: Decimal) -> str:
+    """Formato del tipo de cambio: tres decimales, como lo publica SUNAT."""
+    return f"{valor:.3f}"
 
 
 def cifra_unitaria(valor: Decimal) -> str:
@@ -84,41 +89,34 @@ def nombre_archivo(calculado: ComprobanteCalculado) -> str:
 
 
 class UBLInvoiceBuilder:
-    """Construye el árbol XML UBL 2.1 de un comprobante ya calculado."""
+    """Construye el árbol XML UBL 2.1 de un comprobante ya calculado.
+
+    La nota de crédito hereda de acá (`UBLCreditNoteBuilder`): comparten el
+    emisor, el adquirente, los impuestos, los totales y la línea, que son
+    idénticos, y se separan solo en lo que de verdad cambia. Duplicar este
+    archivo para la nota habría significado corregir cada error dos veces.
+    """
+
+    RAIZ_NS = cat.NS_INVOICE
+    RAIZ = "Invoice"
+    LINEA = "InvoiceLine"
+    CANTIDAD = "InvoicedQuantity"
 
     def construir(self, calculado: ComprobanteCalculado) -> ET.Element:
-        _registrar_prefijos()
+        _registrar_prefijos(self.RAIZ_NS)
         comprobante = calculado.comprobante
         moneda = comprobante.moneda.value
 
-        raiz = ET.Element(f"{{{cat.NS_INVOICE}}}Invoice", dict(cat.NS_DECORATIVOS))
+        raiz = ET.Element(f"{{{self.RAIZ_NS}}}{self.RAIZ}", dict(cat.NS_DECORATIVOS))
 
         self._extensiones(raiz)
         _cbc(raiz, "UBLVersionID", cat.UBL_VERSION_ID)
         _cbc(raiz, "CustomizationID", cat.CUSTOMIZATION_ID)
-        _cbc(
-            raiz,
-            "ProfileID",
-            comprobante.tipo_operacion.value,
-            schemeName=cat.LISTA_TIPO_OPERACION,
-            schemeAgencyName=cat.AGENCIA_SUNAT,
-            schemeURI=cat.URI_CATALOGO_TIPO_OPERACION,
-        )
+        self._perfil(raiz, calculado)
         _cbc(raiz, "ID", numeracion(calculado))
         _cbc(raiz, "IssueDate", comprobante.fecha_emision.isoformat())
         _cbc(raiz, "IssueTime", comprobante.hora_emision.isoformat())
-        _cbc(
-            raiz,
-            "InvoiceTypeCode",
-            comprobante.tipo.value,
-            # El tipo de operación (catálogo 51) viaja como @listID.
-            # El ejemplo de 2017 lo pone en cbc:ProfileID, pero las reglas
-            # vigentes lo exigen aquí (ERROR 3205) y ya no mencionan ProfileID.
-            listID=comprobante.tipo_operacion.value,
-            listAgencyName=cat.AGENCIA_SUNAT,
-            listName=cat.LISTA_TIPO_DOCUMENTO,
-            listURI=cat.URI_CATALOGO_01,
-        )
+        self._tipo_documento(raiz, calculado)
         _cbc(
             raiz,
             "Note",
@@ -134,16 +132,47 @@ class UBLInvoiceBuilder:
             listAgencyName=cat.AGENCIA_UNECE,
         )
 
+        self._referencias(raiz, calculado)
+
         self._firma(raiz, calculado)
         self._emisor(raiz, calculado)
         self._adquirente(raiz, calculado)
         self._forma_pago(raiz, calculado)
+        self._tipo_cambio(raiz, calculado)
         self._impuestos_documento(raiz, calculado, moneda)
         self._totales(raiz, calculado, moneda)
         for orden, item in enumerate(calculado.items, start=1):
             self._linea(raiz, orden, item, moneda)
 
         return raiz
+
+    def _perfil(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
+        _cbc(
+            raiz,
+            "ProfileID",
+            calculado.comprobante.tipo_operacion.value,
+            schemeName=cat.LISTA_TIPO_OPERACION,
+            schemeAgencyName=cat.AGENCIA_SUNAT,
+            schemeURI=cat.URI_CATALOGO_TIPO_OPERACION,
+        )
+
+    def _tipo_documento(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
+        _cbc(
+            raiz,
+            "InvoiceTypeCode",
+            calculado.comprobante.tipo.value,
+            # El tipo de operación (catálogo 51) viaja como @listID.
+            # El ejemplo de 2017 lo pone en cbc:ProfileID, pero las reglas
+            # vigentes lo exigen aquí (ERROR 3205) y ya no mencionan ProfileID.
+            listID=calculado.comprobante.tipo_operacion.value,
+            listAgencyName=cat.AGENCIA_SUNAT,
+            listName=cat.LISTA_TIPO_DOCUMENTO,
+            listURI=cat.URI_CATALOGO_01,
+        )
+
+    def _referencias(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
+        """Solo la nota de crédito apunta a otro documento."""
+        return
 
     def _extensiones(self, raiz: ET.Element) -> None:
         """Contenedor vacío donde el Hito 4 colocará ds:Signature."""
@@ -234,6 +263,25 @@ class UBLInvoiceBuilder:
         _cbc(condiciones, "ID", "FormaPago")
         _cbc(condiciones, "PaymentMeansID", calculado.comprobante.forma_pago.value)
 
+    def _tipo_cambio(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
+        """cac:PaymentExchangeRate: a cuánto se convirtió a soles.
+
+        Solo aparece cuando se cobró en otra moneda. En una venta en soles no
+        existe: no hay conversión que declarar.
+
+        Va después de cac:PaymentTerms y antes de cac:TaxTotal, que es el
+        orden que impone el esquema UBL 2.1 — el mismo motivo por el que la
+        condición de pago va donde va.
+        """
+        comprobante = calculado.comprobante
+        if comprobante.tipo_cambio is None:
+            return
+        cambio = _cac(raiz, "PaymentExchangeRate")
+        _cbc(cambio, "SourceCurrencyCode", comprobante.moneda.value)
+        _cbc(cambio, "TargetCurrencyCode", cat.MONEDA_NACIONAL)
+        _cbc(cambio, "CalculationRate", tasa_de_cambio(comprobante.tipo_cambio))
+        _cbc(cambio, "Date", comprobante.fecha_emision.isoformat())
+
     def _impuestos_documento(
         self, raiz: ET.Element, calculado: ComprobanteCalculado, moneda: str
     ) -> None:
@@ -295,11 +343,11 @@ class UBLInvoiceBuilder:
         _cbc(legal, "PayableAmount", importe(totales.importe_total), currencyID=moneda)
 
     def _linea(self, raiz: ET.Element, orden: int, item: ItemCalculado, moneda: str) -> None:
-        linea = _cac(raiz, "InvoiceLine")
+        linea = _cac(raiz, self.LINEA)
         _cbc(linea, "ID", str(orden))
         _cbc(
             linea,
-            "InvoicedQuantity",
+            self.CANTIDAD,
             cifra_unitaria(item.cantidad),
             unitCode=item.unidad_medida.value,
             unitCodeListID=cat.UNIDAD_LISTA,
@@ -385,9 +433,77 @@ class UBLInvoiceBuilder:
         _cbc(precio, "PriceAmount", cifra_unitaria(item.valor_unitario), currencyID=moneda)
 
 
+class UBLCreditNoteBuilder(UBLInvoiceBuilder):
+    """La nota de crédito: otro documento UBL, no una factura en negativo.
+
+    Cambia menos de lo que parece:
+
+    - la raíz es CreditNote, con su propio espacio de nombres;
+    - no lleva ProfileID ni InvoiceTypeCode: el 07 va en el nombre del
+      archivo y en la serie, no en el cuerpo;
+    - aparecen cac:DiscrepancyResponse —el motivo, del catálogo 09— y
+      cac:BillingReference —a qué documento apunta—, en ese orden y antes
+      de la firma, porque el XSD de UBL los quiere ahí;
+    - las líneas son cac:CreditNoteLine con cbc:CreditedQuantity.
+
+    Los importes van en positivo. La nota no resta: declara cuánto se
+    anula, y el signo lo pone el tipo de documento.
+    """
+
+    RAIZ_NS = cat.NS_CREDIT_NOTE
+    RAIZ = "CreditNote"
+    LINEA = "CreditNoteLine"
+    CANTIDAD = "CreditedQuantity"
+
+    def _perfil(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
+        return
+
+    def _tipo_documento(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
+        return
+
+    def _forma_pago(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
+        """La nota no tiene condición de pago: no es una venta."""
+        return
+
+    def _referencias(self, raiz: ET.Element, calculado: ComprobanteCalculado) -> None:
+        nota = calculado.comprobante.nota
+        afectado = nota.afectado.numeracion
+
+        discrepancia = _cac(raiz, "DiscrepancyResponse")
+        _cbc(discrepancia, "ReferenceID", afectado)
+        _cbc(
+            discrepancia,
+            "ResponseCode",
+            nota.tipo_nota.value,
+            listAgencyName=cat.AGENCIA_SUNAT,
+            listName=cat.LISTA_TIPO_NOTA_CREDITO,
+            listURI=cat.URI_CATALOGO_09,
+        )
+        _cbc(discrepancia, "Description", nota.motivo)
+
+        facturacion = _cac(raiz, "BillingReference")
+        referencia = _cac(facturacion, "InvoiceDocumentReference")
+        _cbc(referencia, "ID", afectado)
+        _cbc(
+            referencia,
+            "DocumentTypeCode",
+            nota.afectado.tipo.value,
+            listAgencyName=cat.AGENCIA_SUNAT,
+            listName=cat.LISTA_TIPO_DOCUMENTO,
+            listURI=cat.URI_CATALOGO_01,
+        )
+
+
 def generar_xml(calculado: ComprobanteCalculado) -> str:
-    """Devuelve el XML UBL 2.1 del comprobante como texto."""
-    raiz = UBLInvoiceBuilder().construir(calculado)
+    """Devuelve el XML UBL 2.1 del comprobante como texto.
+
+    El constructor lo elige el tipo: una nota de crédito no se arma con el
+    mismo esquema que la venta que corrige.
+    """
+    constructor = (
+        UBLCreditNoteBuilder() if calculado.comprobante.es_nota_credito else UBLInvoiceBuilder()
+    )
+    raiz = constructor.construir(calculado)
     ET.indent(raiz, space="  ")
     cuerpo = ET.tostring(raiz, encoding="unicode")
     return f'<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n{cuerpo}\n'
@@ -395,6 +511,7 @@ def generar_xml(calculado: ComprobanteCalculado) -> str:
 
 __all__ = [
     "ID_FIRMA",
+    "UBLCreditNoteBuilder",
     "UBLInvoiceBuilder",
     "cifra_unitaria",
     "generar_xml",
