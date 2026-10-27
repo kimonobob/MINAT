@@ -173,3 +173,51 @@ def test_lo_aceptado_queda_igual_que_antes(cliente_api, negocio, sesion, tmp_pat
     assert fila.estado == EstadoComprobante.ACEPTADO.value
     assert fila.referencia_externa == "V-6"
     assert fila.cdr_archivo
+
+
+# --- fallos controlados del caso E -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("codigo", "que_es"),
+    [
+        ("0102", "usuario o contraseña incorrectos"),
+        ("0109", "el servicio de autenticación no está disponible"),
+        ("0130", "el sistema no puede responder su solicitud"),
+        ("desconocido", "un código que no se entiende"),
+    ],
+)
+def test_lo_que_no_es_culpa_del_comprobante_lo_deja_pendiente(
+    cliente_api, negocio, sesion, tmp_path, monkeypatch, codigo, que_es
+):
+    """Con credenciales malas el comprobante no está mal: se arreglan y se reintenta."""
+    _certificar(negocio, sesion, tmp_path)
+    _sunat_falla(monkeypatch, codigo, que_es)
+
+    r = cliente_api.post(ENVIAR, json=solicitud_boleta())
+
+    assert r.status_code == 502
+    (fila,) = _filas(sesion)
+    assert fila.estado == EstadoComprobante.PENDIENTE.value
+
+
+def test_si_no_se_puede_guardar_el_xml_no_se_envia_nada(
+    cliente_api, negocio, sesion, tmp_path, monkeypatch
+):
+    """Lo que no quedó guardado no sale: no habría cómo reenviarlo ni entregarlo."""
+    from app.tributacion import emision
+
+    _certificar(negocio, sesion, tmp_path)
+    enviados = []
+    monkeypatch.setattr(ClienteSunat, "enviar_comprobante", lambda self, n, d: enviados.append(n))
+
+    def disco_lleno(*_a, **_k):
+        raise OSError("No queda espacio en el disco")
+
+    monkeypatch.setattr(emision, "guardar_xml", disco_lleno)
+
+    with pytest.raises(OSError):
+        cliente_api.post(ENVIAR, json=solicitud_boleta())
+
+    assert enviados == []
+    assert _filas(sesion) == []
