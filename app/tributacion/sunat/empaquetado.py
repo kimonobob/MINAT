@@ -72,7 +72,7 @@ def reempaquetar(nombre_xml: str, xml_guardado: bytes) -> bytes:
     """El ZIP de un XML que ya está firmado y guardado, sin tocarle un byte.
 
     Es lo que usa el reintento. Volver a codificar el texto podría cambiar
-    algún octeto —la declaración, un salto de línea— y la firma cubre esos
+    algún octeto (la declaración, un salto de línea) y la firma cubre esos
     octetos y no otros: lo que se reenvía tiene que ser lo que se guardó.
     """
     bufer = io.BytesIO()

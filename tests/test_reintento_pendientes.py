@@ -1,8 +1,8 @@
 """Un comprobante que no llegó a SUNAT tiene que poder llegar después.
 
 El caso real: el chifa cobra, la boleta sale impresa, y justo en ese momento
-se cae el internet. El comprobante existe —el cliente se lo llevó y gastó su
-número— pero SUNAT no lo tiene. Queda pendiente.
+se cae el internet. El comprobante existe (el cliente se lo llevó y gastó su
+número), pero SUNAT no lo tiene. Queda pendiente.
 
 Lo que se prueba acá es que salga de ese estado sin que nadie tenga que
 editar un archivo a mano, y sin que el arreglo invente un problema nuevo:

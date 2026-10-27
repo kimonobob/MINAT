@@ -1,6 +1,6 @@
 """Le pone una contraseña nueva a una cuenta de la consola.
 
-Para el día en que alguien —tú incluido— se olvida de la suya. MINAT no
+Para el día en que alguien, tú incluido, se olvida de la suya. MINAT no
 guarda contraseñas, solo una huella de la que no se puede volver atrás, así
 que "recuperarla" no existe: se reemplaza.
 

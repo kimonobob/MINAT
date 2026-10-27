@@ -1,6 +1,6 @@
 """Lo que se hace con un comprobante que no llegó a SUNAT.
 
-Cuando el envío se cae —se cortó internet, SUNAT no contestó— el
+Cuando el envío se cae (se cortó internet, SUNAT no contestó), el
 comprobante ya existe: se le entregó al cliente y gastó su número. Queda
 *pendiente*. Esto es lo que lo saca de ahí.
 
@@ -8,8 +8,8 @@ El orden importa, y es el motivo de que esto sea un módulo y no un botón
 que vuelve a llamar a `sendBill`:
 
 1. **Primero se pregunta.** A veces SUNAT sí recibió el comprobante y lo que
-   se perdió fue la respuesta. Reenviarlo a ciegas no lo duplica —SUNAT
-   contesta 1033, "registrado previamente"—, pero tampoco devuelve la
+   se perdió fue la respuesta. Reenviarlo a ciegas no lo duplica (SUNAT
+   contesta 1033, "registrado previamente"), pero tampoco devuelve la
    constancia. Preguntando (`getStatusCdr`) se recupera el CDR de verdad.
    Ese servicio solo existe en producción; en beta se salta este paso.
 2. **Si no lo tiene, se reenvía el MISMO archivo.** Los bytes que se
