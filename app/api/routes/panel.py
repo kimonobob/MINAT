@@ -111,14 +111,16 @@ def listar(
 
 @router.get("/comprobantes/{serie}-{numero}")
 def detalle(serie: str, numero: int, negocio: NegocioActual, sesion: Sesion) -> dict:
-    """Un comprobante con lo que respondió SUNAT."""
+    """Un comprobante con lo que respondió SUNAT, y cómo llegó a ese estado."""
+    from app.negocios.comprobantes import historial_de
+
     fila = buscar_comprobante(sesion, negocio, serie, numero)
     if fila is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"{negocio.razon_social} no tiene el comprobante {serie}-{numero}",
         )
-    return fila.como_dict()
+    return {**fila.como_dict(), "historial": historial_de(sesion, fila)}
 
 
 @router.get("/comprobantes/{serie}-{numero}/ticket")

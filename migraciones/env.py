@@ -25,7 +25,10 @@ from app.core.database import Base, registrar_modelos
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Sin `disable_existing_loggers=False`, correr una migración desde el
+    # mismo proceso (las pruebas, un script) apaga los registros de MINAT
+    # que ya estaban configurados, y lo que falle después pasa en silencio.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Sin esto, `Base.metadata` está a medias y el autogenerado propondría
 # borrar las tablas que no vio.

@@ -25,6 +25,8 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    event,
+    inspect,
     select,
 )
 from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
@@ -194,6 +196,85 @@ class ComprobanteEmitido(Base):
             "resumen_ticket": self.resumen_ticket,
             "resumen_diario": self.resumen_diario,
         }
+
+
+class EventoDeComprobante(Base):
+    """Un cambio de estado de un comprobante: qué era, qué pasó a ser y cuándo.
+
+    El registro de arriba dice cómo está cada comprobante AHORA. Esto dice
+    cómo llegó ahí: "pendiente a las 13:02 porque SUNAT no contestó,
+    pendiente con 0109 a las 13:07, aceptado a las 13:12". Es lo que se le
+    muestra a un contador o a SUNAT cuando preguntan por qué una boleta se
+    informó tarde, y lo único que explica un hueco o un rechazo meses
+    después.
+
+    Nadie lo escribe a mano: lo anota `_anotar_cambios` en cada flush, venga
+    el cambio de la emisión, del reintento o de cualquier camino futuro. Un
+    historial que depende de que cada función se acuerde de escribirlo es un
+    historial con huecos.
+    """
+
+    __tablename__ = "comprobante_eventos"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    comprobante_id: Mapped[int] = mapped_column(ForeignKey("comprobantes.id"), index=True)
+    en: Mapped[datetime] = mapped_column(DateTime, default=ahora_peru_naive)
+    estado: Mapped[str] = mapped_column(String(30))
+    # Vacío en el primer evento: el comprobante acaba de nacer.
+    estado_anterior: Mapped[str | None] = mapped_column(String(30), default=None)
+    codigo_sunat: Mapped[str | None] = mapped_column(String(10), default=None)
+    detalle: Mapped[str | None] = mapped_column(String(500), default=None)
+
+    comprobante: Mapped[ComprobanteEmitido] = relationship()
+
+    def como_dict(self) -> dict:
+        return {
+            "en": self.en.isoformat(),
+            "estado": self.estado,
+            "estado_anterior": self.estado_anterior,
+            "codigo_sunat": self.codigo_sunat,
+            "detalle": self.detalle,
+        }
+
+
+@event.listens_for(Session, "before_flush")
+def _anotar_cambios(sesion: Session, _contexto, _instancias) -> None:
+    """Anota un evento por cada comprobante que nace o cambia de estado.
+
+    También cuando cambia solo el código de SUNAT: un pendiente que pasa de
+    "sin respuesta" a "SUNAT dijo 0109" sigue pendiente, pero ya no por lo
+    mismo, y eso es justo lo que alguien va a preguntar.
+    """
+    for fila in [*sesion.new, *sesion.dirty]:
+        if not isinstance(fila, ComprobanteEmitido):
+            continue
+        if fila in sesion.new:
+            anterior = None
+        else:
+            estado = inspect(fila).attrs.estado.history
+            codigo = inspect(fila).attrs.codigo_sunat.history
+            if not estado.has_changes() and not codigo.has_changes():
+                continue
+            anterior = estado.deleted[0] if estado.deleted else fila.estado
+        sesion.add(
+            EventoDeComprobante(
+                comprobante=fila,
+                estado=fila.estado,
+                estado_anterior=anterior,
+                codigo_sunat=fila.codigo_sunat,
+                detalle=(fila.descripcion_sunat or None) and fila.descripcion_sunat[:500],
+            )
+        )
+
+
+def historial_de(sesion: Session, fila: ComprobanteEmitido) -> list[dict]:
+    """Los cambios de estado de un comprobante, del primero al último."""
+    eventos = sesion.scalars(
+        select(EventoDeComprobante)
+        .where(EventoDeComprobante.comprobante_id == fila.id)
+        .order_by(EventoDeComprobante.id)
+    )
+    return [evento.como_dict() for evento in eventos]
 
 
 def _linea(item) -> dict:
@@ -381,8 +462,10 @@ def liberar_ticket(sesion: Session, negocio: Negocio, ticket: str) -> int:
 
 __all__ = [
     "ComprobanteEmitido",
+    "EventoDeComprobante",
     "anotar_constancia",
     "confirmar_resumen",
+    "historial_de",
     "liberar_ticket",
     "marcar_en_ticket",
     "marcar_rechazado",

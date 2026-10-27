@@ -1691,6 +1691,33 @@ ARCHIVOS = {
 }
 
 
+@router.get("/negocios/{ruc}/historial/{serie}-{numero}")
+def historial_del_comprobante(
+    ruc: str, serie: str, numero: int, alc: Operador, sesion: Sesion, peticion: Request
+) -> dict:
+    """Cómo llegó un comprobante a su estado: cada cambio, con su hora y su motivo.
+
+    Responde la pregunta que llega meses después: por qué esta boleta se
+    informó tarde, o por qué este número tiene un rechazo. Es una lectura de
+    los datos de un contribuyente, así que queda anotada como abrir su ficha.
+    """
+    from app.negocios.comprobantes import historial_de
+
+    negocio = _negocio_en_alcance(sesion, ruc, alc)
+    comprobante = buscar_comprobante(sesion, negocio, serie, numero)
+    if comprobante is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"{negocio.razon_social} no tiene el comprobante {serie}-{numero:08d}.",
+        )
+    anotar(sesion, negocio, Accion.VER_FICHA, origen=_origen(peticion))
+    return {
+        "comprobante": comprobante.numeracion,
+        "estado": comprobante.estado,
+        "historial": historial_de(sesion, comprobante),
+    }
+
+
 @router.get("/negocios/{ruc}/comprobantes/{serie}-{numero}/{cual}")
 def descargar_archivo(
     ruc: str,
