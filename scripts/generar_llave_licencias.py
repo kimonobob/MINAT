@@ -17,14 +17,17 @@ from pathlib import Path
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from app.core import firma
+
 CARPETA = Path("secretos-licencias")
 CLAVE_PRIVADA = CARPETA / "clave-privada.pem"
 
 
 def main() -> None:
-    if CLAVE_PRIVADA.exists():
-        print(f"Ya existe {CLAVE_PRIVADA}. No se regenera para no invalidar licencias.")
-        privada = serialization.load_pem_private_key(CLAVE_PRIVADA.read_bytes(), password=None)
+    existente = firma.ruta_de_la_llave()
+    if existente is not None:
+        print(f"Ya existe {existente}. No se regenera para no invalidar licencias.")
+        privada = firma.llave_privada()
     else:
         CARPETA.mkdir(exist_ok=True)
         privada = Ed25519PrivateKey.generate()

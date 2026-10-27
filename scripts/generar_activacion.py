@@ -21,13 +21,9 @@ from __future__ import annotations
 import argparse
 import base64
 import json
-from pathlib import Path
 
-from cryptography.hazmat.primitives import serialization
-
+from app.core import firma
 from app.core.usuarios import Rol, cifrar_contrasena, revisar_contrasena
-
-CLAVE_PRIVADA = Path("secretos-licencias/clave-privada.pem")
 
 
 def _b64(datos: bytes) -> str:
@@ -35,13 +31,14 @@ def _b64(datos: bytes) -> str:
 
 
 def generar(correo: str, nombre: str, clave: str, rol: str = Rol.DUENO.value) -> str:
-    if not CLAVE_PRIVADA.exists():
+    if firma.ruta_de_la_llave() is None:
         raise SystemExit(
-            f"No encuentro la clave privada en {CLAVE_PRIVADA}. "
+            "No encuentro la clave privada (MINAT_LLAVE_FIRMA o "
+            "secretos-licencias/clave-privada.pem). "
             "Créala con: python -m scripts.generar_llave_licencias"
         )
     revisar_contrasena(clave)  # el mínimo de siempre, para no crear una débil
-    privada = serialization.load_pem_private_key(CLAVE_PRIVADA.read_bytes(), password=None)
+    privada = firma.llave_privada()
     cuenta = {
         "correo": correo.strip(),
         "nombre": nombre.strip(),

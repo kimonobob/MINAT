@@ -32,9 +32,8 @@ import shutil
 import zipfile
 from pathlib import Path
 
-from cryptography.hazmat.primitives import serialization
+from app.core import firma
 
-CLAVE_PRIVADA = Path("secretos-licencias/clave-privada.pem")
 IGNORAR = {".git", "node_modules", "__pycache__", ".DS_Store"}
 
 
@@ -54,12 +53,13 @@ def _zipear_interfaz(carpeta: Path, destino: Path) -> bytes:
 
 
 def _firmar(payload: bytes) -> str:
-    if not CLAVE_PRIVADA.exists():
+    if firma.ruta_de_la_llave() is None:
         raise SystemExit(
-            f"No encuentro la clave privada en {CLAVE_PRIVADA}. "
+            "No encuentro la clave privada (MINAT_LLAVE_FIRMA o "
+            "secretos-licencias/clave-privada.pem). "
             "Créala con: python -m scripts.generar_llave_licencias"
         )
-    privada = serialization.load_pem_private_key(CLAVE_PRIVADA.read_bytes(), password=None)
+    privada = firma.llave_privada()
     return base64.urlsafe_b64encode(privada.sign(payload)).decode().rstrip("=")
 
 

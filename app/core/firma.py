@@ -50,14 +50,34 @@ def hay_llave() -> bool:
     return ruta_de_la_llave() is not None
 
 
-def _cargar() -> Ed25519PrivateKey:
+def llave_privada() -> Ed25519PrivateKey:
+    """La llave de firma de MINAT, donde esté y aunque esté cifrada.
+
+    Es el único sitio que la abre: la consola y los scripts de licencias,
+    activaciones y actualizaciones pasan por acá. Antes cada script la
+    buscaba en una ruta fija y sin frase, así que no se podía ni mover
+    fuera de la carpeta sincronizada ni cifrar sin romperlos.
+    """
     ruta = ruta_de_la_llave()
     if ruta is None:
         raise RuntimeError(
             "Esta instalación no tiene la llave de firma. Generar códigos y "
             "licencias es solo para la máquina del maestro."
         )
-    clave = serialization.load_pem_private_key(ruta.read_bytes(), password=None)
+    frase = settings.MINAT_FRASE_FIRMA
+    try:
+        clave = serialization.load_pem_private_key(
+            ruta.read_bytes(), password=frase.encode("utf-8") if frase else None
+        )
+    except TypeError as error:
+        # cryptography distingue los dos desencuentros con TypeError.
+        raise RuntimeError(
+            "MINAT_FRASE_FIRMA está puesta, pero la llave de firma no está cifrada."
+            if frase
+            else "La llave de firma está cifrada: falta MINAT_FRASE_FIRMA."
+        ) from error
+    except ValueError as error:
+        raise RuntimeError("MINAT_FRASE_FIRMA no abre la llave de firma.") from error
     if not isinstance(clave, Ed25519PrivateKey):
         raise RuntimeError("La llave de firma no es Ed25519.")
     return clave
@@ -65,7 +85,7 @@ def _cargar() -> Ed25519PrivateKey:
 
 def firmar(payload: bytes) -> str:
     """Firma bytes con la llave privada y devuelve la firma en base64url."""
-    return base64.urlsafe_b64encode(_cargar().sign(payload)).decode().rstrip("=")
+    return base64.urlsafe_b64encode(llave_privada().sign(payload)).decode().rstrip("=")
 
 
-__all__ = ["firmar", "hay_llave", "ruta_de_la_llave"]
+__all__ = ["firmar", "hay_llave", "llave_privada", "ruta_de_la_llave"]

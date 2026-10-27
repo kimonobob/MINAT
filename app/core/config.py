@@ -231,6 +231,13 @@ class Settings(BaseSettings):
     # existe, y por eso no puede firmar nada. NUNCA va dentro del .exe.
     MINAT_LLAVE_FIRMA: str = ""
 
+    # La frase de la llave de firma, si está cifrada. Esa llave firma las
+    # licencias, los códigos de activación y las ACTUALIZACIONES que
+    # instalan los locales: guardarla sin frase en una carpeta sincronizada
+    # deja que quien entre a esa cuenta firme una actualización válida.
+    # Para cifrarla: openssl pkcs8 -topk8 -v2 aes-256-cbc -in llave.pem -out cifrada.pem
+    MINAT_FRASE_FIRMA: str = ""
+
     # Las tablets del local entran por la IP del equipo, que cambia de red
     # en red y no se puede escribir a mano una por una. Esto admite
     # cualquier origen de red privada, que es donde vive un POS: nunca

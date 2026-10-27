@@ -20,11 +20,8 @@ import argparse
 import base64
 import json
 from datetime import date, timedelta
-from pathlib import Path
 
-from cryptography.hazmat.primitives import serialization
-
-CLAVE_PRIVADA = Path("secretos-licencias/clave-privada.pem")
+from app.core import firma as llave_de_minat
 
 
 def _b64(datos: bytes) -> str:
@@ -38,12 +35,13 @@ def _sumar_meses(desde: date, meses: int) -> date:
 
 
 def generar(ruc: str, hasta: date, plan: str = "mensual") -> str:
-    if not CLAVE_PRIVADA.exists():
+    if llave_de_minat.ruta_de_la_llave() is None:
         raise SystemExit(
-            f"No encuentro la clave privada en {CLAVE_PRIVADA}. "
+            "No encuentro la clave privada (MINAT_LLAVE_FIRMA o "
+            "secretos-licencias/clave-privada.pem). "
             "Créala con: python -m scripts.generar_llave_licencias"
         )
-    privada = serialization.load_pem_private_key(CLAVE_PRIVADA.read_bytes(), password=None)
+    privada = llave_de_minat.llave_privada()
     carga = json.dumps(
         {"ruc": ruc, "hasta": hasta.isoformat(), "emitido": date.today().isoformat(), "plan": plan},
         separators=(",", ":"),
