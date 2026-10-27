@@ -57,6 +57,11 @@ class LineaResumen(BaseModel):
     total_exportacion: ImporteDecimal = Field(default=CERO, ge=0)
     total_gratuito: ImporteDecimal = Field(default=CERO, ge=0)
     total_igv: ImporteDecimal = Field(default=CERO, ge=0)
+    # La tasa del IGV con que se emitió la boleta (18.00, o la reducida de un
+    # restaurante). SUNAT la exige en cada línea: sin ella rechaza el resumen
+    # entero con 2992 "Tasa del tributo faltante para código 1000". Lo
+    # encontró la prueba en vivo contra beta del 27 de octubre de 2026.
+    tasa_igv: ImporteDecimal = Field(default=Decimal("18.00"), gt=0, le=100)
 
     @property
     def numeracion(self) -> str:
@@ -94,6 +99,9 @@ class LineaResumen(BaseModel):
             total_exportacion=totales.total_exportacion,
             total_gratuito=totales.total_gratuito,
             total_igv=totales.total_igv,
+            # Un comprobante lleva una sola tasa (dos tasas no se emiten), así
+            # que la de su primer ítem es la de todos.
+            tasa_igv=calculado.items[0].tasa_igv if calculado.items else Decimal("18.00"),
         )
 
 

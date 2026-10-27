@@ -355,3 +355,56 @@ def test_el_cliente_generico_puede_ir_en_el_resumen(empresa, comprobante_factory
     adquirente = arbol(resumen).find(f"{SAC}SummaryDocumentsLine/{CAC}AccountingCustomerParty")
     assert adquirente.find(f"{CBC}CustomerAssignedAccountID").text == "0"
     assert adquirente.find(f"{CBC}AdditionalAccountID").text == "0"
+
+
+# --- la tasa del IGV en cada línea -----------------------------------------
+#
+# La encontró la prueba en vivo contra SUNAT beta del 27 de octubre de 2026:
+# sin cbc:Percent, SUNAT rechaza el resumen ENTERO con 2992 "Tasa del
+# tributo faltante para código 1000". Las pruebas locales no lo veían porque
+# ninguna regla local la pedía.
+
+
+def _tasas(xml: str) -> list[str]:
+    return [p.text for p in ET.fromstring(xml).iter(f"{CBC}Percent")]
+
+
+def test_cada_linea_lleva_la_tasa_del_igv(resumen):
+    assert _tasas(generar_resumen_xml(resumen)) == ["18.00", "18.00"]
+
+
+def test_la_tasa_es_la_que_llevo_la_boleta(comprobante_factory, cliente_dni, empresa):
+    """Un restaurante con la tasa reducida informa la suya, no el 18."""
+    reducida = boleta(
+        comprobante_factory, cliente_dni, 1, precio_unitario="110.00", tasa_igv="10.00"
+    )
+    resumen = ResumenDiario(
+        emisor=empresa,
+        fecha_emision=HOY,
+        fecha_generacion=HOY,
+        correlativo=1,
+        lineas=[LineaResumen.desde_comprobante(reducida)],
+    )
+
+    assert _tasas(generar_resumen_xml(resumen)) == ["10.00"]
+
+
+def test_la_tasa_va_antes_del_esquema(resumen):
+    """Es el orden de TaxCategoryType en UBL; al revés, el XML no valida."""
+    categoria = next(ET.fromstring(generar_resumen_xml(resumen)).iter(f"{CAC}TaxCategory"))
+
+    assert [hijo.tag for hijo in categoria] == [f"{CBC}Percent", f"{CAC}TaxScheme"]
+
+
+def test_el_resumen_del_dia_toma_la_tasa_de_la_boleta_guardada():
+    """No la del negocio HOY: si cambió entre la venta y el resumen, vale la cobrada."""
+    from types import SimpleNamespace
+
+    from app.api.routes.tributacion import _tasa_con_que_se_emitio
+
+    negocio = SimpleNamespace(tasa_igv=Decimal("18.00"))
+    vendida_al_10 = SimpleNamespace(items=[{"tasa_igv": "10.00"}, {"tasa_igv": "10.00"}])
+    sin_lineas = SimpleNamespace(items=[])
+
+    assert _tasa_con_que_se_emitio(vendida_al_10, negocio) == Decimal("10.00")
+    assert _tasa_con_que_se_emitio(sin_lineas, negocio) == Decimal("18.00")

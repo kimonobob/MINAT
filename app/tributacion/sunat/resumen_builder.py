@@ -163,6 +163,9 @@ class ResumenBuilder:
         subtotal = _cac(total, "TaxSubtotal")
         _cbc(subtotal, "TaxAmount", importe(linea.total_igv), currencyID=MONEDA_RESUMEN)
         categoria = _cac(subtotal, "TaxCategory")
+        # La tasa va antes del esquema: es el orden de TaxCategoryType en UBL.
+        # Sin ella SUNAT rechaza el resumen con 2992.
+        _cbc(categoria, "Percent", importe(linea.tasa_igv))
         esquema = _cac(categoria, "TaxScheme")
         _cbc(esquema, "ID", tributo.codigo)
         _cbc(esquema, "Name", tributo.nombre)

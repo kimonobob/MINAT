@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -197,6 +198,17 @@ def emitir_nota_credito(
         return emitir_la_nota(negocio, sesion, solicitud, original)
 
 
+def _tasa_con_que_se_emitio(fila, negocio) -> Decimal:
+    """La tasa del IGV de esa boleta, leída de sus propias líneas.
+
+    No la tasa de HOY del negocio: si cambió entre la venta y el resumen, el
+    resumen tiene que decir la que se cobró. Solo si la boleta no guardó sus
+    líneas (registros muy antiguos) se usa la del negocio.
+    """
+    tasas = {Decimal(item["tasa_igv"]) for item in fila.items if item.get("tasa_igv")}
+    return tasas.pop() if len(tasas) == 1 else negocio.tasa_igv
+
+
 @router.post("/resumen/dia")
 def resumir_el_dia(
     negocio: NegocioActual,
@@ -244,6 +256,7 @@ def resumir_el_dia(
                 total_exportacion=fila.total_exportacion,
                 total_gratuito=fila.total_gratuito,
                 total_igv=fila.total_igv,
+                tasa_igv=_tasa_con_que_se_emitio(fila, negocio),
             )
             for fila in boletas
         ],
