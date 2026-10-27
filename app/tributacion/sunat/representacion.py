@@ -37,6 +37,7 @@ import segno
 from lxml import etree
 
 from app.tributacion.sunat import catalogos as cat
+from app.tributacion.sunat import xml_seguro
 
 SEPARADOR = "|"
 
@@ -58,7 +59,7 @@ def resumen_de_firma(xml_firmado: str | bytes) -> str:
     """
     crudo = xml_firmado.encode("utf-8") if isinstance(xml_firmado, str) else xml_firmado
     try:
-        documento = etree.fromstring(crudo)
+        documento = xml_seguro.leer(crudo)
     except etree.XMLSyntaxError as error:
         raise ErrorDeRepresentacion("El XML firmado no se puede leer") from error
 

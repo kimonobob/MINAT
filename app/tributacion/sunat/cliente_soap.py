@@ -39,6 +39,7 @@ import httpx
 from lxml import etree
 
 from app.core.config import settings
+from app.tributacion.sunat import xml_seguro
 
 NS_SOAP = "http://schemas.xmlsoap.org/soap/envelope/"
 NS_SERVICIO = "http://service.sunat.gob.pe"
@@ -290,7 +291,7 @@ class ClienteSunat:
     @staticmethod
     def _parsear(respuesta: httpx.Response):
         try:
-            return etree.fromstring(respuesta.content)
+            return xml_seguro.leer(respuesta.content)
         except etree.XMLSyntaxError as error:
             raise ErrorDeEnvio(
                 f"SUNAT respondió HTTP {respuesta.status_code} con algo que no es XML: "

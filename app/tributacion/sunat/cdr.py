@@ -30,6 +30,7 @@ from enum import Enum
 from lxml import etree
 
 from app.tributacion.domain.enums import TipoComprobante
+from app.tributacion.sunat import xml_seguro
 
 NS_CBC = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2"
 NS_CAC = "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"
@@ -176,7 +177,7 @@ def leer_cdr(xml: bytes | str) -> ConstanciaRecepcion:
     """Interpreta el XML de la constancia devuelta por SUNAT."""
     crudo = xml.encode("ISO-8859-1") if isinstance(xml, str) else xml
     try:
-        documento = etree.fromstring(crudo)
+        documento = xml_seguro.leer(crudo)
     except etree.XMLSyntaxError as error:
         raise ErrorDeCDR("El CDR no es XML válido") from error
 
