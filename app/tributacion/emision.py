@@ -43,7 +43,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.registro import obtener
-from app.negocios.comprobantes import registrar
+from app.negocios.comprobantes import anotar_constancia, marcar_rechazado, registrar
 from app.negocios.consultas import buscar_comprobante, comprobante_con_referencia, nota_que_anula
 from app.negocios.en_curso import soltar_turno, tomar_turno
 from app.negocios.modelos import Negocio
@@ -59,7 +59,7 @@ from app.tributacion.domain.solicitud import SolicitudComprobante, SolicitudNota
 from app.tributacion.domain.tiempo import fecha_emision_peru
 from app.tributacion.services.document_validator import DocumentValidator
 from app.tributacion.services.tax_calculator import TaxCalculator
-from app.tributacion.sunat.cdr import ErrorDeCDR, clasificar, leer_cdr
+from app.tributacion.sunat.cdr import ErrorDeCDR, clasificar, fallo_definitivo, leer_cdr
 from app.tributacion.sunat.cliente_soap import (
     URL_BETA,
     URL_PRODUCCION,
@@ -68,7 +68,13 @@ from app.tributacion.sunat.cliente_soap import (
     ErrorDeEnvio,
     RechazoSunat,
 )
-from app.tributacion.sunat.empaquetado import codificar, empaquetar, extraer_xml, nombre_zip
+from app.tributacion.sunat.empaquetado import (
+    ErrorDeEmpaquetado,
+    codificar,
+    empaquetar,
+    extraer_xml,
+    nombre_zip,
+)
 from app.tributacion.sunat.firma import CertificadoDigital, ErrorDeFirma, firmar_xml
 from app.tributacion.sunat.representacion import resumen_de_firma
 from app.tributacion.sunat.xml_builder import generar_xml, nombre_archivo, numeracion
@@ -403,11 +409,18 @@ def firmar_enviar_y_registrar(
 
     Es el mismo camino para una venta y para una nota de crédito: cambia el
     documento que entra, no lo que hay que hacer con él. Tenerlo en un solo
-    sitio importa más de lo que parece — acá viven las tres reglas que
-    cuestan caro si se implementan dos veces y distinto: que el XML que se
-    guarda sea el MISMO que se envió, que un envío caído deje el
-    comprobante pendiente en vez de perderlo, y que un rechazo quede
-    registrado con su código.
+    sitio importa más de lo que parece - acá viven las reglas que cuestan
+    caro si se implementan dos veces y distinto: que el XML que se guarda
+    sea el MISMO que se envió, que un envío caído deje el comprobante
+    pendiente en vez de perderlo, y que un rechazo quede registrado con su
+    código.
+
+    El registro se escribe ANTES de hablar con SUNAT, como pendiente, y
+    cada desenlace lo actualiza. Antes se escribía después de la respuesta,
+    y entonces un proceso que moría esperando a SUNAT dejaba el número
+    gastado y el XML en disco, pero ninguna fila: nada lo reintentaba y el
+    comprobante desaparecía del panel. Ahora lo peor que puede pasar es un
+    pendiente, y de eso se encarga el reintento.
     """
     archivo, paquete_nombre = archivo_de(calculado)
     firmado = firmar_xml(generar_xml(calculado), certificado)
@@ -418,30 +431,43 @@ def firmar_enviar_y_registrar(
     resumen_firma = resumen_de_firma(firmado)
     paquete = empaquetar(archivo, firmado)
 
+    fila = registrar(
+        negocio,
+        calculado,
+        constancia=None,
+        xml_archivo=xml_guardado,
+        hash_firma=resumen_firma,
+        referencia_externa=referencia_externa,
+    )
+    sesion.add(fila)
+    sesion.commit()
+
     try:
         respuesta = ClienteSunat(credenciales, url=url).enviar_comprobante(paquete_nombre, paquete)
     except RechazoSunat as rechazo:
-        try:
-            tipo = clasificar(rechazo.codigo).value
-        except ErrorDeCDR:
-            tipo = "desconocido"
-        fila = registrar(
-            negocio,
-            calculado,
-            constancia=None,
-            xml_archivo=xml_guardado,
-            hash_firma=resumen_firma,
-        )
-        fila.estado = "rechazado"
-        fila.codigo_sunat = rechazo.codigo
-        fila.descripcion_sunat = rechazo.mensaje[:500]
-        sesion.add(fila)
+        if not fallo_definitivo(rechazo.codigo):
+            # SUNAT no pudo procesarlo (0100-0999) o contestó algo que no se
+            # entiende: no dice que el comprobante esté mal. Sigue pendiente,
+            # con el motivo anotado, y el reintento lo vuelve a mandar con el
+            # mismo número.
+            fila.codigo_sunat = rechazo.codigo
+            fila.descripcion_sunat = rechazo.mensaje[:500]
+            sesion.commit()
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=(
+                    f"SUNAT no pudo procesar {numeracion(calculado)} todavía "
+                    f"[{rechazo.codigo}]: {rechazo.mensaje}. Quedó pendiente y MINAT "
+                    "lo reenvía solo con el mismo número."
+                ),
+            ) from rechazo
+        marcar_rechazado(fila, rechazo.codigo, rechazo.mensaje)
         sesion.commit()
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={
                 "estado": "rechazado",
-                "tipo": tipo,
+                "tipo": clasificar(rechazo.codigo).value,
                 "codigo": rechazo.codigo,
                 "mensaje": rechazo.mensaje,
                 "comprobante": numeracion(calculado),
@@ -449,35 +475,28 @@ def firmar_enviar_y_registrar(
         ) from rechazo
     except ErrorDeEnvio as error:
         # El comprobante se emitió y consumió su número, pero SUNAT no lo
-        # tiene. Queda registrado como pendiente para que el panel lo muestre
-        # y se pueda reintentar; perderlo de vista sería mucho peor.
-        sesion.add(
-            registrar(
-                negocio,
-                calculado,
-                constancia=None,
-                xml_archivo=xml_guardado,
-                hash_firma=resumen_firma,
-                referencia_externa=referencia_externa,
-            )
-        )
-        sesion.commit()
+        # tiene. Ya está registrado como pendiente: el panel lo muestra y el
+        # reintento lo vuelve a mandar.
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(error)) from error
 
-    nombre_cdr, cdr = extraer_xml(respuesta.contenido_zip)
+    try:
+        nombre_cdr, cdr = extraer_xml(respuesta.contenido_zip)
+        constancia = leer_cdr(cdr)
+        constancia.estado  # noqa: B018 - un código fuera de rango revienta acá
+    except (ErrorDeEmpaquetado, ErrorDeCDR) as error:
+        # SUNAT contestó, pero no algo que se pueda leer: no se sabe si lo
+        # aceptó. Sigue pendiente; el reintento pregunta o reenvía.
+        fila.descripcion_sunat = f"Respuesta de SUNAT ilegible: {error}"[:500]
+        sesion.commit()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=(
+                f"SUNAT respondió algo que no se pudo leer ({error}). "
+                f"{numeracion(calculado)} quedó pendiente y se vuelve a consultar solo."
+            ),
+        ) from error
     destino = guardar_cdr(respuesta.nombre_zip, respuesta.contenido_zip, negocio)
-    constancia = leer_cdr(cdr)
-    sesion.add(
-        registrar(
-            negocio,
-            calculado,
-            constancia,
-            cdr_archivo=str(destino),
-            xml_archivo=xml_guardado,
-            hash_firma=resumen_firma,
-            referencia_externa=referencia_externa,
-        )
-    )
+    anotar_constancia(fila, constancia, str(destino))
     sesion.commit()
 
     cuerpo = {

@@ -51,6 +51,18 @@ def en_carpeta_propia(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
 
+@pytest.fixture(autouse=True)
+def sin_margen_en_vuelo(monkeypatch):
+    """Acá los pendientes se crean y se reintentan en el mismo segundo.
+
+    En la vida real el reintento espera a que un pendiente deje de estar en
+    vuelo; eso tiene su propia prueba, que vuelve a poner el margen.
+    """
+    from datetime import timedelta
+
+    monkeypatch.setattr(reintento, "margen_en_vuelo", lambda: timedelta(0))
+
+
 def _zip(cdr: bytes) -> bytes:
     bufer = io.BytesIO()
     with zipfile.ZipFile(bufer, "w") as paquete:
@@ -365,6 +377,41 @@ def test_en_beta_no_se_consulta(cliente_api, negocio, sesion, tmp_path, monkeypa
     cliente_api.post(REINTENTAR)
 
     assert consultas == []
+
+
+# --- lo que todavía está en vuelo no se toca -------------------------------
+
+
+def test_un_pendiente_recien_emitido_no_se_reintenta(
+    cliente_api, negocio, sesion, tmp_path, monkeypatch
+):
+    """La emisión lo registra como pendiente antes de mandarlo: puede estar en camino."""
+    from datetime import timedelta
+
+    (fila,) = _pendientes(cliente_api, negocio, sesion, tmp_path, monkeypatch)
+    monkeypatch.setattr(reintento, "margen_en_vuelo", lambda: timedelta(minutes=1))
+    envios = _sunat_contesta(monkeypatch)
+
+    r = cliente_api.post(REINTENTAR)
+
+    assert envios == []
+    assert r.json()["intentados"] == 0
+    assert r.json()["siguen_pendientes"] == 1, "se cuenta igual: sigue sin llegar"
+
+    fila.emitido_en -= timedelta(minutes=2)
+    sesion.commit()
+    cliente_api.post(REINTENTAR)
+
+    assert len(envios) == 1, "pasado el margen, sí"
+
+
+def test_el_margen_cubre_la_espera_maxima_a_sunat(monkeypatch):
+    from app.core.config import settings as ajustes
+
+    monkeypatch.undo()  # el margen de verdad, sin el atajo de las demás pruebas
+    monkeypatch.setattr(ajustes, "SUNAT_ESPERA", 45.0)
+
+    assert reintento.margen_en_vuelo().total_seconds() >= 3 * 45
 
 
 # --- uno a la vez, y quién puede -------------------------------------------

@@ -38,6 +38,7 @@ import contextlib
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -47,16 +48,16 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.database import SesionLocal
 from app.core.registro import obtener
-from app.negocios.comprobantes import ComprobanteEmitido, anotar_constancia
+from app.negocios.comprobantes import ComprobanteEmitido, anotar_constancia, marcar_rechazado
 from app.negocios.modelos import Negocio
 from app.tributacion.almacen import guardar_cdr
+from app.tributacion.domain.tiempo import ahora_peru_naive
 from app.tributacion.emision import conexion
 from app.tributacion.sunat.cdr import (
     ConstanciaRecepcion,
     ErrorDeCDR,
     EstadoComprobante,
-    TipoRespuesta,
-    clasificar,
+    fallo_definitivo,
     leer_cdr,
 )
 from app.tributacion.sunat.cliente_soap import (
@@ -238,11 +239,7 @@ def _fallo(fila: ComprobanteEmitido, rechazo: RechazoSunat) -> Resultado:
     if rechazo.codigo == YA_REGISTRADO:
         return _sigue(fila, "SUNAT ya lo tiene registrado; falta que entregue su constancia.")
 
-    try:
-        tipo = clasificar(rechazo.codigo)
-    except ErrorDeCDR:
-        tipo = None
-    if tipo not in (TipoRespuesta.EXCEPCION_CONTRIBUYENTE, TipoRespuesta.RECHAZO):
+    if not fallo_definitivo(rechazo.codigo):
         # Una excepción de SUNAT (0100-0999) es su sistema que no pudo, no
         # el comprobante: el manual dice que el documento "no fue
         # informado", no que esté mal. Se vuelve a intentar.
@@ -250,8 +247,7 @@ def _fallo(fila: ComprobanteEmitido, rechazo: RechazoSunat) -> Resultado:
             fila, f"SUNAT no pudo procesarlo todavía [{rechazo.codigo}]: {rechazo.mensaje}"
         )
 
-    fila.estado = EstadoComprobante.RECHAZADO.value
-    fila.referencia_externa = None
+    marcar_rechazado(fila, rechazo.codigo, rechazo.mensaje)
     return Resultado(
         comprobante=fila.numeracion,
         estado=fila.estado,
@@ -314,6 +310,24 @@ def pendientes_de(sesion: Session, negocio: Negocio) -> list[ComprobanteEmitido]
     )
 
 
+def margen_en_vuelo() -> timedelta:
+    """Cuánto tiene que tener un pendiente para que el reintento lo toque.
+
+    La emisión escribe la fila como pendiente ANTES de mandar a SUNAT, así
+    que durante la espera (hasta SUNAT_ESPERA segundos) hay pendientes que
+    en realidad están en vuelo. Si el reintento agarrara uno de esos, el
+    mismo archivo saldría dos veces: una de las dos volvería con 1033 y
+    podría pisar la constancia que trajo la otra. Con este margen, el
+    reintento solo toca lo que ya nadie está esperando.
+    """
+    return timedelta(seconds=max(60.0, 3 * settings.SUNAT_ESPERA))
+
+
+def _listos_para_reintentar(sesion: Session, negocio: Negocio) -> list[ComprobanteEmitido]:
+    limite = ahora_peru_naive() - margen_en_vuelo()
+    return [fila for fila in pendientes_de(sesion, negocio) if fila.emitido_en <= limite]
+
+
 def reintentar_pendientes(sesion: Session, negocio: Negocio) -> list[Resultado]:
     """Reintenta los pendientes del negocio y guarda cada resultado al momento.
 
@@ -324,7 +338,7 @@ def reintentar_pendientes(sesion: Session, negocio: Negocio) -> list[Resultado]:
     de `conexion` si el negocio no tiene con qué hablar con SUNAT.
     """
     with _turno_del(negocio):
-        filas = pendientes_de(sesion, negocio)
+        filas = _listos_para_reintentar(sesion, negocio)
         if not filas:
             return []
         credenciales, url = conexion(negocio)

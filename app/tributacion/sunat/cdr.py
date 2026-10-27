@@ -82,6 +82,30 @@ def clasificar(codigo: str | int) -> TipoRespuesta:
     raise ErrorDeCDR(f"Código de retorno fuera de los rangos conocidos: {codigo}")
 
 
+def fallo_definitivo(codigo: str | int) -> bool:
+    """Si un SOAP Fault de SUNAT dice que el comprobante está MAL.
+
+    True para las excepciones del contribuyente (1000-1999) y los rechazos
+    (2000-3999): reenviar lo mismo daría lo mismo, hay que corregir.
+
+    False para todo lo demás, empezando por las excepciones de SUNAT
+    (0100-0999: su sistema no pudo, por ejemplo 0109 o 0130). El manual dice
+    que en ese caso el documento "no fue informado", no que esté mal: se
+    reintenta con el mismo número. Un código que no se entiende también da
+    False, porque marcar rechazado algo que quizá no lo está es lo que no
+    se puede deshacer.
+
+    Ojo: es la regla para el primer envío. En un REENVÍO, 1033 ("registrado
+    previamente") significa que la primera vez sí llegó; eso lo resuelve
+    el reintento antes de preguntar acá.
+    """
+    try:
+        tipo = clasificar(codigo)
+    except ErrorDeCDR:
+        return False
+    return tipo in (TipoRespuesta.EXCEPCION_CONTRIBUYENTE, TipoRespuesta.RECHAZO)
+
+
 @dataclass(frozen=True)
 class Observacion:
     """Advertencia que no invalida el comprobante (código 4000 en adelante)."""
@@ -192,5 +216,6 @@ __all__ = [
     "Observacion",
     "TipoRespuesta",
     "clasificar",
+    "fallo_definitivo",
     "leer_cdr",
 ]

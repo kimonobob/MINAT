@@ -302,6 +302,18 @@ def anotar_constancia(
         fila.referencia_externa = None
 
 
+def marcar_rechazado(fila: ComprobanteEmitido, codigo: str, mensaje: str) -> None:
+    """SUNAT rechazó el comprobante con un SOAP Fault, sin constancia.
+
+    Igual que un rechazo en la constancia: se suelta la referencia de la
+    venta para que la caja pueda cobrarla de nuevo, corregida.
+    """
+    fila.estado = EstadoComprobante.RECHAZADO.value
+    fila.codigo_sunat = codigo
+    fila.descripcion_sunat = mensaje[:500]
+    fila.referencia_externa = None
+
+
 def _boletas_del_resumen(
     sesion: Session, negocio: Negocio, resumen: ResumenDiario
 ) -> list[ComprobanteEmitido]:
@@ -373,5 +385,6 @@ __all__ = [
     "confirmar_resumen",
     "liberar_ticket",
     "marcar_en_ticket",
+    "marcar_rechazado",
     "registrar",
 ]
