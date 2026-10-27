@@ -7,6 +7,10 @@ psycopg[binary]>=3.2
 pydantic>=2.7.0
 pydantic-settings>=2.3.0
 httpx>=0.27.0
+# Los certificados raíz con que httpx verifica la conexión TLS con SUNAT.
+# Las versiones anteriores a 2026.10.19 tienen dos avisos de seguridad
+# publicados (auditoría de MINAT 1.0, pip-audit).
+certifi>=2026.10.19
 pytest>=8.2.0
 
 # Firma digital XAdES-BES (Hito 4)

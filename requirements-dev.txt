@@ -4,10 +4,12 @@ ruff>=0.6.0
 
 # Para verificar que el QR de la representacion impresa se LEE, no solo se dibuja.
 zxing-cpp>=2.2.0
-pillow>=10.0.0
 
 # Empaquetar MINAT como app de escritorio (despliegue/construir_escritorio.py).
 # Son herramientas de construcción, no del servidor: este no las importa.
 pyinstaller>=6.0
 pywebview>=6.0
+# Para la prueba del QR y para armar el ícono; no entra al .exe.
+# Pillow 12.x tiene avisos de seguridad que se corrigen en 13.0, pero la
+# 13 no existe para Python 3.10: se actualiza junto con Python.
 pillow>=10.0
