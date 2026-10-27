@@ -30,7 +30,9 @@ def cuenta_del_negocio(sesion, negocio):
         negocio_id=negocio.id,
     )
     alta = usuarios.iniciar_dos_pasos(sesion, u)
-    usuarios.confirmar_dos_pasos(sesion, u, dos_pasos.codigo_de(alta.secreto, dos_pasos.paso_actual()))
+    usuarios.confirmar_dos_pasos(
+        sesion, u, dos_pasos.codigo_de(alta.secreto, dos_pasos.paso_actual())
+    )
     _SECRETO["chifa@correo.pe"] = alta.secreto
     return u
 
@@ -82,7 +84,9 @@ def test_el_negocio_no_se_enlaza_la_interfaz_a_si_mismo(
 ):
     """Asignar es de MINAT: el catálogo son productos del proveedor."""
     entrar(cliente_sin_llave, "chifa@correo.pe")
-    r = cliente_sin_llave.put(f"{BASE}/negocios/{negocio.ruc}/interfaz", json={"interfaz": "restaurante"})
+    r = cliente_sin_llave.put(
+        f"{BASE}/negocios/{negocio.ruc}/interfaz", json={"interfaz": "restaurante"}
+    )
     assert r.status_code == 403
 
 
@@ -111,7 +115,11 @@ def test_sin_interfaz_no_hay_conexion(admin, sesion, negocio):  # noqa: F811
 
 
 def test_el_dueno_obtiene_la_conexion_de_su_negocio(
-    cliente_sin_llave, admin, sesion, cuenta_del_negocio, negocio  # noqa: F811
+    cliente_sin_llave,
+    admin,  # noqa: F811 - fixture compartido con tests.test_maestro
+    sesion,
+    cuenta_del_negocio,
+    negocio,
 ):
     """El dueño abre SU caja: la conexión de su propio negocio sí la ve."""
     admin.put(f"{BASE}/negocios/{negocio.ruc}/interfaz", json={"interfaz": "restaurante"})
@@ -131,7 +139,11 @@ def test_el_qr_trae_el_enlace_de_red(admin, sesion, negocio, monkeypatch):  # no
     """
     from app.api.routes import maestro
 
-    monkeypatch.setattr(maestro, "_enlace_de_red_a_la_interfaz", lambda *a, **k: "http://192.168.1.36:8000/local/?ruc=" + negocio.ruc)
+    monkeypatch.setattr(
+        maestro,
+        "_enlace_de_red_a_la_interfaz",
+        lambda *a, **k: "http://192.168.1.36:8000/local/?ruc=" + negocio.ruc,
+    )
 
     r = admin.get(f"{BASE}/negocios/{negocio.ruc}/qr")
 
@@ -160,7 +172,9 @@ def test_el_dueno_ve_sus_credenciales_con_su_contrasena(
     """Con la contraseña correcta, destapa la llave de la caja."""
     entrar(cliente_sin_llave, "chifa@correo.pe")
 
-    r = cliente_sin_llave.post(f"{BASE}/negocios/{negocio.ruc}/secretos", json={"contrasena": CLAVE})
+    r = cliente_sin_llave.post(
+        f"{BASE}/negocios/{negocio.ruc}/secretos", json={"contrasena": CLAVE}
+    )
 
     assert r.status_code == 200
     assert r.json()["llave"].startswith("minat_")

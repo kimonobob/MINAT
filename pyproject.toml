@@ -1,6 +1,6 @@
 [project]
 name = "minat"
-version = "0.4.4"
+version = "0.4.6"
 description = "MINAT - Motor Integrado de Negocios y Automatización Tributaria"
 requires-python = ">=3.10"
 

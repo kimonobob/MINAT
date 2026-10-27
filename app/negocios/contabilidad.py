@@ -118,11 +118,14 @@ def totales(sesion: Session, negocio_ids: list[int] | None, desde: date, hasta: 
 
     # Documentos que sí son venta (sin contar las notas de crédito), para
     # que el ticket promedio no salga distorsionado.
-    ventas_doc = sesion.scalar(
-        select(func.count(ComprobanteEmitido.id)).where(
-            *_base(negocio_ids, desde, hasta), ComprobanteEmitido.tipo != NOTA_CREDITO
+    ventas_doc = (
+        sesion.scalar(
+            select(func.count(ComprobanteEmitido.id)).where(
+                *_base(negocio_ids, desde, hasta), ComprobanteEmitido.tipo != NOTA_CREDITO
+            )
         )
-    ) or 0
+        or 0
+    )
     promedio = _dec(ventas / ventas_doc) if ventas_doc else Decimal("0.00")
 
     return {
@@ -158,9 +161,7 @@ def serie_diaria(
     dia = desde
     while dia <= hasta:
         monto, cuantos = por_dia.get(dia, (Decimal("0.00"), 0))
-        salida.append(
-            {"fecha": dia.isoformat(), "ventas": f"{monto:.2f}", "comprobantes": cuantos}
-        )
+        salida.append({"fecha": dia.isoformat(), "ventas": f"{monto:.2f}", "comprobantes": cuantos})
         dia += timedelta(days=1)
     return salida
 
@@ -232,16 +233,22 @@ def problemas(sesion: Session, negocio_ids: list[int] | None, desde: date, hasta
     if negocio_ids is not None:
         filtros.append(ComprobanteEmitido.negocio_id.in_(negocio_ids))
 
-    rechazados = sesion.scalar(
-        select(func.count(ComprobanteEmitido.id)).where(
-            *filtros, ComprobanteEmitido.estado.like("rechaz%")
+    rechazados = (
+        sesion.scalar(
+            select(func.count(ComprobanteEmitido.id)).where(
+                *filtros, ComprobanteEmitido.estado.like("rechaz%")
+            )
         )
-    ) or 0
-    aceptados = sesion.scalar(
-        select(func.count(ComprobanteEmitido.id)).where(
-            *filtros, ComprobanteEmitido.estado.like("aceptado%")
+        or 0
+    )
+    aceptados = (
+        sesion.scalar(
+            select(func.count(ComprobanteEmitido.id)).where(
+                *filtros, ComprobanteEmitido.estado.like("aceptado%")
+            )
         )
-    ) or 0
+        or 0
+    )
     total = sesion.scalar(select(func.count(ComprobanteEmitido.id)).where(*filtros)) or 0
     return {
         "rechazados": int(rechazados),

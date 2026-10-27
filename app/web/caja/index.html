@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Caja · MINAT</title>
+<link rel="stylesheet" href="/marca/tipografia.css" />
 <style>
 /* =====================================================================
    La caja de un chifa.
@@ -19,54 +20,62 @@
    ===================================================================== */
 
 :root{
-  /* Laca y jade: los dos colores de un chifa, no una paleta de plantilla. */
-  --laca:      oklch(0.47 0.155 28);
-  --laca-tenue:oklch(0.95 0.022 32);
-  --jade:      oklch(0.48 0.085 168);
-  --jade-tenue:oklch(0.95 0.030 168);
-  --ambar:     oklch(0.62 0.135 68);
-  --ambar-tenue:oklch(0.96 0.045 78);
+  --space-indigo:#2b2d42;
+  --lavender-grey:#8d99ae;
+  --platinum:#edf2f4;
+  --strawberry-red:#ef233c;
+  --flag-red:#d90429;
 
-  /* Neutros con una pizca de rojo: el gris puro se ve barato al lado de la laca. */
-  --fondo:   oklch(0.94 0.006 40);
-  --panel:   oklch(0.995 0.002 40);
-  --panel-2: oklch(0.972 0.004 40);
-  --linea:   oklch(0.885 0.006 40);
-  --linea-firme: oklch(0.80 0.008 40);
-  --tinta:   oklch(0.245 0.012 40);
-  --tinta-2: oklch(0.46 0.010 40);
-  --tinta-3: oklch(0.615 0.009 40);
+  /* Tokens Quipu también en la caja. Se mantienen locales para que el POS
+     siga abriendo y funcionando sin descargar CSS ni fuentes externas. */
+  --laca:      #d90429;
+  --laca-tenue:#edf2f4;
+  --jade:      #2b2d42;
+  --jade-tenue:#edf2f4;
+  --ambar:     #2b2d42;
+  --ambar-tenue:#edf2f4;
 
-  /* El papel térmico no es blanco: tira a hueso y con poco contraste. */
-  --papel:   oklch(0.985 0.004 85);
-  --papel-tinta: oklch(0.30 0.006 60);
+  --fondo:   #edf2f4;
+  --panel:   #edf2f4;
+  --panel-2: #edf2f4;
+  --linea:   #8d99ae;
+  --linea-firme: #2b2d42;
+  --tinta:   #2b2d42;
+  --tinta-2: #2b2d42;
+  --tinta-3: #2b2d42;
 
-  --ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --mono: ui-monospace, "Cascadia Mono", "Consolas", "DejaVu Sans Mono", monospace;
+  /* El papel térmico conserva el tono lana del resto de MINAT. */
+  --papel:   #edf2f4;
+  --papel-tinta: #2b2d42;
+
+  --ui: "Montserrat", sans-serif;
+  --mono: "Montserrat", sans-serif;
 
   --r: 7px;
-  --sombra: 0 1px 2px oklch(0.30 0.02 40 / .06), 0 4px 14px oklch(0.30 0.02 40 / .05);
+  --sombra: none;
 }
 
 *{ box-sizing:border-box; }
 html,body{ margin:0; padding:0; }
 body{
   font-family:var(--ui); background:var(--fondo); color:var(--tinta);
-  font-size:14px; line-height:1.45; -webkit-font-smoothing:antialiased;
+  font-size:14px; line-height:1.5; -webkit-font-smoothing:antialiased;
 }
 button,input,select{ font:inherit; color:inherit; }
+:focus-visible{ outline:2px solid #ef233c; outline-offset:3px; }
+*,*::before,*::after{ box-shadow:none !important; border-radius:4px !important; }
 
 /* ---- estructura ---------------------------------------------------- */
 
 .cinta{
   display:flex; align-items:center; gap:14px; flex-wrap:wrap;
   padding:11px 20px; background:var(--panel);
-  box-shadow:inset 0 -1px 0 var(--linea);
+  border-bottom:1px solid var(--linea);
   position:sticky; top:0; z-index:10;
 }
 .marca{
   font-weight:700; letter-spacing:.14em; font-size:12px;
-  color:var(--laca); padding-right:14px; box-shadow:inset -1px 0 0 var(--linea);
+  color:var(--laca); padding-right:14px; border-right:1px solid var(--linea);
 }
 .negocio{ font-weight:600; }
 .negocio small{ display:block; font-weight:400; color:var(--tinta-3); font-size:12px; }
@@ -75,7 +84,7 @@ button,input,select{ font:inherit; color:inherit; }
 .marcador{
   font-family:var(--mono); font-variant-numeric:tabular-nums; font-size:12px;
   background:var(--panel-2); border-radius:5px; padding:4px 9px;
-  box-shadow:inset 0 1px 1px oklch(0.30 0.02 40 / .07);
+  border:1px solid var(--linea);
 }
 .marcador b{ color:var(--tinta); }
 
@@ -95,24 +104,23 @@ button,input,select{ font:inherit; color:inherit; }
   background:var(--papel); color:var(--papel-tinta);
   font-family:var(--mono); font-size:11.5px; line-height:1.5;
   padding:16px 15px 22px;
-  box-shadow:var(--sombra);
+  box-shadow:none;
+  border:1px solid var(--linea);
   position:relative;
 }
 /* El borde dentado de arriba: es papel que viene de un rollo, no una tarjeta. */
 .rollo::before{
   content:""; position:absolute; left:0; right:0; top:-6px; height:6px;
-  background:
-    radial-gradient(circle at 5px 0, transparent 4.6px, var(--papel) 5px) 0 0/10px 6px repeat-x;
+  display:none;
 }
 .rollo::after{
   content:""; position:absolute; left:0; right:0; bottom:-7px; height:7px;
-  background:
-    radial-gradient(circle at 5px 7px, transparent 4.6px, var(--papel) 5px) 0 0/10px 7px repeat-x;
+  display:none;
 }
 
 .r-centro{ text-align:center; }
 .r-emisor{ font-weight:700; font-size:12.5px; letter-spacing:.02em; }
-.r-sub{ color:oklch(0.48 0.006 60); }
+.r-sub{ color:#2b2d42; }
 /* El logo del negocio. En papel térmico se imprime a una tinta, así que
    se muestra igual acá: lo que se ve es lo que sale. */
 .r-logo{ max-width:70%; max-height:56px; margin:0 auto 6px; display:block;
@@ -123,18 +131,18 @@ button,input,select{ font:inherit; color:inherit; }
   margin:11px 0 3px; font-weight:700; font-size:11.5px; letter-spacing:.06em;
 }
 .r-folio{ font-size:15px; font-weight:700; letter-spacing:.04em; }
-.r-regla{ border-top:1px dashed oklch(0.66 0.008 60); margin:10px 0; }
+.r-regla{ border-top:1px solid #8d99ae; margin:10px 0; }
 .r-fila{ display:flex; justify-content:space-between; gap:10px; }
 .r-fila span:last-child{ font-variant-numeric:tabular-nums; white-space:nowrap; }
 .r-art{ margin-bottom:6px; }
 .r-art .desc{ overflow-wrap:anywhere; }
-.r-nota{ color:oklch(0.52 0.03 68); font-size:10.5px; }
+.r-nota{ color:#2b2d42; font-size:10.5px; }
 .r-total{ font-weight:700; font-size:13px; }
 .r-leyenda{ margin-top:8px; font-size:10.5px; overflow-wrap:anywhere; }
-.r-hash{ font-size:9px; overflow-wrap:anywhere; color:oklch(0.46 0.006 60); }
+.r-hash{ font-size:9px; overflow-wrap:anywhere; color:#2b2d42; }
 .r-qr{ display:flex; justify-content:center; margin:10px 0 4px; }
 .r-qr svg{ width:118px; height:118px; }
-.r-vacio{ text-align:center; color:oklch(0.62 0.008 60); padding:26px 0; font-size:11px; }
+.r-vacio{ text-align:center; color:#2b2d42; padding:26px 0; font-size:11px; }
 
 .rollo-pie{
   width:302px; margin:16px auto 0; display:flex; gap:8px;
@@ -145,10 +153,10 @@ button,input,select{ font:inherit; color:inherit; }
 
 .pila{ display:flex; flex-direction:column; gap:16px; }
 
-.tarjeta{ background:var(--panel); border-radius:var(--r); box-shadow:var(--sombra); }
+.tarjeta{ background:var(--panel); border:1px solid var(--linea); border-radius:var(--r); box-shadow:none; }
 .tarjeta-cab{
   padding:12px 16px; display:flex; align-items:baseline; gap:10px;
-  box-shadow:inset 0 -1px 0 var(--linea);
+  border-bottom:1px solid var(--linea);
 }
 .tarjeta-tit{ font-weight:600; font-size:13px; }
 .tarjeta-nota{ color:var(--tinta-3); font-size:12px; margin-left:auto; }
@@ -162,15 +170,15 @@ button,input,select{ font:inherit; color:inherit; }
 @media (max-width:620px){ .c2,.c3,.c-art,.c-num{ grid-template-columns:1fr; } }
 
 label{ display:block; }
-.et{ display:block; font-size:11.5px; color:var(--tinta-2); margin-bottom:4px; }
+.et{ display:block; font-size:12px; color:var(--tinta-2); margin-bottom:5px; }
 input,select{
   width:100%; padding:9px 10px; border:1px solid var(--linea-firme);
   border-radius:6px; background:var(--panel); transition:border-color .12s, box-shadow .12s;
 }
+input::placeholder{ color:var(--tinta); opacity:1; }
 input:hover,select:hover{ border-color:var(--tinta-3); }
 input:focus,select:focus{
-  outline:none; border-color:var(--jade);
-  box-shadow:0 0 0 3px var(--jade-tenue);
+  outline:2px solid var(--strawberry-red); outline-offset:1px; border-color:var(--jade);
 }
 input.mono{ font-family:var(--mono); font-variant-numeric:tabular-nums; }
 .ayuda{ font-size:11px; color:var(--tinta-3); margin-top:5px; }
@@ -178,7 +186,7 @@ input.mono{ font-family:var(--mono); font-variant-numeric:tabular-nums; }
 /* ---- botones -------------------------------------------------------- */
 
 button{
-  border:1px solid transparent; border-radius:6px; padding:9px 14px;
+  border:1px solid var(--linea); border-radius:4px; padding:9px 14px;
   font-weight:500; cursor:pointer; background:var(--panel-2);
   border-color:var(--linea-firme);
   transition:background .12s, border-color .12s, transform .06s;
@@ -186,11 +194,11 @@ button{
 button:hover{ background:var(--panel); border-color:var(--tinta-3); }
 button:active{ transform:translateY(1px); }
 button:focus-visible{ outline:2px solid var(--jade); outline-offset:2px; }
-button[disabled]{ opacity:.5; cursor:not-allowed; transform:none; }
-.b-laca{ background:var(--laca); border-color:var(--laca); color:#fff; }
-.b-laca:hover{ background:oklch(0.42 0.155 28); border-color:oklch(0.42 0.155 28); }
-.b-jade{ background:var(--jade); border-color:var(--jade); color:#fff; }
-.b-jade:hover{ background:oklch(0.43 0.085 168); border-color:oklch(0.43 0.085 168); }
+button[disabled]{ background:#8d99ae; color:#2b2d42; cursor:not-allowed; transform:none; }
+.b-laca{ background:var(--laca); border-color:var(--laca); color:#edf2f4; }
+.b-laca:hover{ background:var(--laca); border-color:var(--laca); color:var(--lana); }
+.b-jade{ background:var(--jade); border-color:var(--jade); color:#edf2f4; }
+.b-jade:hover{ background:var(--lavender-grey); border-color:var(--lavender-grey); color:var(--space-indigo); }
 .b-chico{ padding:5px 9px; font-size:12px; }
 
 /* ---- líneas del pedido ---------------------------------------------- */
@@ -199,40 +207,65 @@ button[disabled]{ opacity:.5; cursor:not-allowed; transform:none; }
 .linea{
   display:grid; grid-template-columns:minmax(0,1fr) 78px 92px 32px;
   gap:10px; align-items:center; padding:9px 16px;
-  box-shadow:inset 0 -1px 0 var(--linea);
+  border-bottom:1px solid var(--linea);
 }
 .linea:hover{ background:var(--panel-2); }
 .linea .nom{ overflow-wrap:anywhere; }
 .linea .cod{ font-family:var(--mono); font-size:11px; color:var(--tinta-3); }
 .linea .num{ font-family:var(--mono); font-variant-numeric:tabular-nums; text-align:right; }
 .quitar{
-  border:none; background:transparent; color:var(--tinta-3);
+  border:none; background:var(--panel); color:var(--tinta-3);
   padding:3px 6px; border-radius:5px; line-height:1;
 }
-.quitar:hover{ background:var(--laca-tenue); color:var(--laca); border-color:transparent; }
+.quitar:hover{ background:var(--laca-tenue); color:var(--laca); border-color:var(--linea); }
 .sin-lineas{ padding:20px 16px; color:var(--tinta-3); font-size:13px; }
 
 .frecuentes{ display:flex; flex-wrap:wrap; gap:6px; padding:12px 16px 2px; }
 .frec{
   font-family:var(--mono); font-size:11.5px; padding:5px 9px;
-  background:var(--jade-tenue); border-color:transparent; color:oklch(0.34 0.06 168);
+  background:var(--jade-tenue); border-color:var(--linea); color:var(--jade);
 }
-.frec:hover{ background:oklch(0.90 0.045 168); border-color:transparent; }
+.frec:hover{ background:#edf2f4; border-color:var(--linea); }
 
 /* ---- avisos ---------------------------------------------------------- */
 
 .aviso{
   border-radius:var(--r); padding:13px 15px; font-size:13px;
-  box-shadow:var(--sombra); background:var(--panel);
-  border-left:3px solid var(--tinta-3);
+  border:1px solid var(--linea); background:var(--panel);
 }
 .aviso b{ display:block; margin-bottom:3px; }
-.aviso-mal{ border-left-color:var(--laca); background:var(--laca-tenue); }
-.aviso-ok{ border-left-color:var(--jade); background:var(--jade-tenue); }
-.aviso-ojo{ border-left-color:var(--ambar); background:var(--ambar-tenue); }
+.aviso-mal{ background:var(--laca-tenue); }
+.aviso-ok{ background:var(--jade-tenue); }
+.aviso-ojo{ background:var(--ambar-tenue); }
 .aviso pre{
   font-family:var(--mono); font-size:11.5px; margin:7px 0 0; white-space:pre-wrap;
   overflow-wrap:anywhere; color:var(--tinta-2);
+}
+
+/* En pantalla estrecha, liberar la vista previa pegada para dejar espacio
+   al pedido y a la persona que está cobrando. Los controles alcanzan 44px. */
+@media (max-width:620px){
+  .cinta{ gap:8px; padding:10px 12px; }
+  .cinta .der{ width:100%; margin-left:0; flex-wrap:wrap; gap:8px; }
+  .marcador{ font-size:11px; }
+  .tablero{ gap:14px; padding:14px 12px; }
+  .rollo-caja{ position:static; }
+  .rollo{ max-width:100%; }
+  .rollo-pie{ width:min(302px,100%); }
+  .tarjeta-cab{ align-items:flex-start; flex-wrap:wrap; }
+  .tarjeta-nota{ margin-left:0; }
+  .tarjeta-cuerpo{ padding:12px; }
+  .linea{ grid-template-columns:minmax(0,1fr) 54px 76px 36px; gap:6px; padding:9px 10px; }
+  button,.frec{ min-height:44px; }
+  input,select{ min-height:44px; }
+  .b-chico{ padding:8px 12px; }
+}
+@media (max-width:380px){
+  .linea{ grid-template-columns:minmax(0,1fr) 44px 68px 36px; gap:4px; padding-inline:8px; }
+  .marcador{ padding:4px 6px; }
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{ scroll-behavior:auto !important; transition-duration:.01ms !important; }
 }
 
 /* ---- impresión: sale el rollo y nada más ---------------------------- */
@@ -245,7 +278,7 @@ button[disabled]{ opacity:.5; cursor:not-allowed; transform:none; }
   .rollo-caja{ position:static; }
   .rollo{
     width:80mm; margin:0; padding:4mm 3mm 8mm; box-shadow:none;
-    background:#fff; color:#000; font-size:9.5pt;
+    background:#fff; color:#2B2D42; font-size:9.5pt;
   }
   .rollo::before, .rollo::after{ display:none; }
   .r-qr svg{ width:30mm; height:30mm; }
@@ -259,7 +292,7 @@ button[disabled]{ opacity:.5; cursor:not-allowed; transform:none; }
     <span id="negNombre" style="font-weight:700;font-size:1.05rem">—</span>
     <small id="negRuc">conectando…</small>
   </div>
-  <div class="marca" style="opacity:.6;font-size:.8rem" title="Facturación con MINAT">caja · MINAT</div>
+  <div class="marca" style="font-size:.8rem" title="Facturación con MINAT">caja · MINAT</div>
   <div class="der">
     <span class="marcador" id="marcaDia">hoy <b>—</b> · <b>—</b></span>
     <span class="marcador" id="marcaSiguiente">siguiente <b>—</b></span>
@@ -362,7 +395,7 @@ button[disabled]{ opacity:.5; cursor:not-allowed; transform:none; }
     <div class="tarjeta">
       <div class="tarjeta-cuerpo" style="display:flex; gap:10px; flex-wrap:wrap">
         <button id="btnCalcular">Ver el cálculo</button>
-        <button class="b-laca" id="btnEmitir">Emitir y enviar a SUNAT</button>
+        <button class="b-jade" id="btnEmitir">Emitir y enviar a SUNAT</button>
         <button id="btnLimpiar" style="margin-left:auto">Vaciar</button>
       </div>
       <div class="tarjeta-cuerpo" style="padding-top:0">
@@ -864,7 +897,7 @@ async function emitir() {
   } catch (e) {
     if (e.estado === 502) {
       avisar('aviso-mal', 'El envío no llegó a SUNAT',
-        'El comprobante se emitió y ya consumió su número. Queda pendiente en el panel para reintentarlo.',
+        'El comprobante se emitió y ya consumió su número. Entrégalo igual: MINAT lo reenvía solo, con el mismo número, apenas SUNAT vuelva a responder.',
         explicar(e));
     } else {
       avisar('aviso-mal', 'No se emitió', '', explicar(e));
@@ -909,7 +942,7 @@ function htmlDelRollo() {
   const e = ultimo.emisor, c = ultimo.comprobante, tot = c.totales;
   const centro = 'text-align:center';
   const entre = 'display:flex;justify-content:space-between;gap:8px';
-  const regla = '<div style="border-top:1px dashed #888;margin:7px 0"></div>';
+  const regla = '<div style="border-top:1px dashed #8D99AE;margin:7px 0"></div>';
 
   const fila = (i, d, extra) =>
     '<div style="' + entre + (extra || '') + '"><span>' + i + '</span><span>' + d + '</span></div>';
@@ -928,7 +961,7 @@ function htmlDelRollo() {
     : '';
   const lineas = ls => (ls || []).map(l => '<div>' + escapar(l) + '</div>').join('');
 
-  return '<div style="font-family:monospace;font-size:11px;line-height:1.5">'
+  return '<div style="font-family:Montserrat,sans-serif;font-size:11px;line-height:1.5">'
     + logo
     + '<div style="' + centro + '"><b style="font-size:12.5px">'
     + (e.nombre_comercial || e.razon_social) + '</b>'

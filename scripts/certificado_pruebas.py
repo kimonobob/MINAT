@@ -46,14 +46,23 @@ def crear_certificado_autofirmado(
         ]
     )
     ahora = dt.datetime.now(dt.timezone.utc)
+    # Con `dias_vigencia` negativo sale un certificado YA VENCIDO. Sirve para
+    # probar que MINAT lo rechaza: sin esto habría que esperar un año, o
+    # confiar en que esa rama funciona porque sí. La emisión se corre hacia
+    # atrás lo necesario, porque un certificado no puede vencer antes de
+    # haber sido emitido.
+    emitido = ahora - dt.timedelta(minutes=5)
+    vence = ahora + dt.timedelta(days=dias_vigencia)
+    if vence <= emitido:
+        emitido = vence - dt.timedelta(days=1)
     certificado = (
         x509.CertificateBuilder()
         .subject_name(nombre)
         .issuer_name(nombre)
         .public_key(llave.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(ahora - dt.timedelta(minutes=5))
-        .not_valid_after(ahora + dt.timedelta(days=dias_vigencia))
+        .not_valid_before(emitido)
+        .not_valid_after(vence)
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
         .add_extension(
             x509.KeyUsage(

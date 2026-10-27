@@ -25,6 +25,7 @@ from app.negocios.resumenes import (
     cerrar_resumen,
     registrar_envio,
 )
+from app.tributacion import reintento
 from app.tributacion.almacen import guardar_cdr
 from app.tributacion.domain.comprobante import ComprobanteCalculado
 from app.tributacion.domain.enums import TipoComprobante
@@ -149,6 +150,23 @@ def enviar_a_sunat(solicitud: SolicitudComprobante, negocio: NegocioActual, sesi
             url,
             referencia_externa=solicitud.referencia_externa,
         )
+
+
+@router.post("/pendientes/reintentar")
+def reintentar_pendientes(negocio: NegocioActual, sesion: Sesion) -> dict:
+    """Vuelve a mandar a SUNAT lo que se emitió y no llegó.
+
+    Con el mismo número y el mismo archivo firmado: no emite nada nuevo. En
+    producción, antes de reenviar le pregunta a SUNAT si ya lo tenía, para
+    recuperar su constancia en vez de chocar contra un "ya registrado".
+
+    MINAT ya lo hace solo cada pocos minutos; esto es para no esperar.
+    """
+    try:
+        resultados = reintento.reintentar_pendientes(sesion, negocio)
+    except reintento.ReintentoEnCurso as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    return reintento.informe(sesion, negocio, resultados)
 
 
 # --- resumen diario --------------------------------------------------------
@@ -280,7 +298,7 @@ def enviar_resumen_diario(resumen: ResumenDiario, negocio: NegocioActual, sesion
         registro.descripcion_sunat = rechazo.mensaje[:500]
         sesion.commit()
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"codigo": rechazo.codigo, "mensaje": rechazo.mensaje},
         ) from rechazo
     except ErrorDeEnvio as error:
@@ -315,7 +333,7 @@ def consultar_ticket(ticket: str, negocio: NegocioActual, sesion: Sesion) -> dic
         respuesta = ClienteSunat(credenciales, url=url).consultar_ticket(ticket)
     except RechazoSunat as rechazo:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"codigo": rechazo.codigo, "mensaje": rechazo.mensaje},
         ) from rechazo
     except ErrorDeEnvio as error:

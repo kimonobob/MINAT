@@ -225,9 +225,7 @@ def verificar_token(token: str) -> CuentaMaestra:
     except (ValueError, base64.binascii.Error) as error:
         raise ErrorDeActivacion("El código de activación está dañado.") from error
     if not licencia.verificar_firma(carga, partes[2]):
-        raise ErrorDeActivacion(
-            "El código no está firmado por MINAT. Por seguridad no se activa."
-        )
+        raise ErrorDeActivacion("El código no está firmado por MINAT. Por seguridad no se activa.")
     try:
         datos = json.loads(carga.decode("utf-8"))
         return CuentaMaestra(

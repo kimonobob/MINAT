@@ -324,7 +324,15 @@ def test_un_negocio_desactivado_no_aparece_en_la_bandeja(sesion, negocio):
 
 
 def test_las_alertas_dicen_que_hacer(cliente_api, sesion, negocio):
-    guardar(sesion, negocio, 1, estado=EstadoComprobante.RECHAZADO.value)
+    from app.tributacion.domain.tiempo import fecha_emision_peru
+
+    guardar(
+        sesion,
+        negocio,
+        1,
+        estado=EstadoComprobante.RECHAZADO.value,
+        fecha=fecha_emision_peru(),
+    )
     cuerpo = cliente_api.get(f"{BASE}/alertas").json()
     assert cuerpo["cantidad"] >= 1
     for alerta in cuerpo["alertas"]:

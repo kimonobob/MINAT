@@ -68,6 +68,19 @@ def empaquetar(nombre_xml: str, xml: str, codificacion: str = CODIFICACION_SUNAT
     return bufer.getvalue()
 
 
+def reempaquetar(nombre_xml: str, xml_guardado: bytes) -> bytes:
+    """El ZIP de un XML que ya está firmado y guardado, sin tocarle un byte.
+
+    Es lo que usa el reintento. Volver a codificar el texto podría cambiar
+    algún octeto —la declaración, un salto de línea— y la firma cubre esos
+    octetos y no otros: lo que se reenvía tiene que ser lo que se guardó.
+    """
+    bufer = io.BytesIO()
+    with zipfile.ZipFile(bufer, "w", zipfile.ZIP_DEFLATED) as paquete:
+        paquete.writestr(nombre_xml, xml_guardado)
+    return bufer.getvalue()
+
+
 def extraer_xml(contenido_zip: bytes) -> tuple[str, bytes]:
     """Saca el primer XML de un ZIP. Sirve para leer el CDR que responde SUNAT.
 
@@ -91,4 +104,5 @@ __all__ = [
     "empaquetar",
     "extraer_xml",
     "nombre_zip",
+    "reempaquetar",
 ]

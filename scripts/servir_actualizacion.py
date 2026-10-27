@@ -54,10 +54,15 @@ def main() -> None:
 
     # 1. Empaquetar y firmar, reusando el publicador.
     orden = [
-        sys.executable, "-m", "scripts.publicar_actualizacion",
-        "--version", args.version,
-        "--interfaz", args.interfaz or _interfaz_por_defecto(),
-        "--notas", args.notas,
+        sys.executable,
+        "-m",
+        "scripts.publicar_actualizacion",
+        "--version",
+        args.version,
+        "--interfaz",
+        args.interfaz or _interfaz_por_defecto(),
+        "--notas",
+        args.notas,
     ]
     if args.con_motor:
         exe = RAIZ / "dist" / "MINAT.exe"

@@ -145,9 +145,7 @@ def activar(datos: CodigoDeActivacion, sesion: Sesion) -> dict:
         else:
             cuenta = activacion.crear_maestro(sesion, token)
     except activacion.ErrorDeActivacion as error:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)
-        ) from error
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
     return {"activada": True, "correo": cuenta.correo}
 
 
@@ -232,7 +230,7 @@ def cambiar_contrasena(
         usuarios.cambiar_contrasena(sesion, usuario, cuerpo.nueva)
     except ErrorDeUsuario as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
 
     # Cambiarla cierra todas las sesiones, incluida esta. Se abre una nueva
@@ -306,7 +304,7 @@ def confirmar_dos_pasos(cuerpo: ConCodigo, usuario: UsuarioActual, sesion: Sesio
         usuarios.confirmar_dos_pasos(sesion, usuario, cuerpo.codigo)
     except ErrorDeUsuario as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
     return {"activado": True, "usuario": usuario.como_dict()}
 
@@ -322,7 +320,7 @@ def quitar_dos_pasos(cuerpo: QuitarDosPasos, usuario: UsuarioActual, sesion: Ses
     _exigir_contrasena(usuario, cuerpo.contrasena)
     if not usuario.totp_activo:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Esta cuenta no tiene el segundo factor activo.",
         )
     from app.core import dos_pasos as topt
@@ -396,7 +394,7 @@ def crear(
         negocio = sesion.scalar(select(Negocio).where(Negocio.ruc == cuerpo.negocio_ruc))
         if negocio is None:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"No hay ningún negocio con RUC {cuerpo.negocio_ruc}.",
             )
         negocio_id = negocio.id
@@ -419,7 +417,7 @@ def crear(
         )
     except ErrorDeUsuario as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
     return {
         "usuario": nuevo.como_dict(),
@@ -453,14 +451,14 @@ def asignar_negocio(
     negocio = sesion.scalar(select(Negocio).where(Negocio.ruc == cuerpo.negocio_ruc))
     if negocio is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"No hay ningún negocio con RUC {cuerpo.negocio_ruc}.",
         )
     try:
         usuarios.asignar_negocio(sesion, objetivo, negocio.id)
     except ErrorDeUsuario as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
     return {"usuario": objetivo.como_dict()}
 
@@ -478,7 +476,7 @@ def desactivar(
     """
     if usuario_id == quien.id:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="No puedes desactivar tu propia cuenta: te quedarías fuera.",
         )
     objetivo = sesion.get(Usuario, usuario_id)

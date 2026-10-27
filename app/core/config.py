@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     APP_DESCRIPTION: str = "Motor Integrado de Negocios y Automatización Tributaria"
     # La versión que corre esta instalación. Es contra la que el actualizador
     # compara lo que hay publicado en GitHub para saber si hay algo nuevo.
-    APP_VERSION: str = "0.4.4"
+    APP_VERSION: str = "0.4.6"
 
     # Dónde escucha el servicio.
     #
@@ -131,6 +131,14 @@ class Settings(BaseSettings):
     MINAT_CENTRAL_URL: str = ""
     MINAT_CENTRAL_LLAVE: str = ""
     MINAT_CENTRAL_MINUTOS: int = 10
+
+    # Cada cuántos minutos se reintentan, solos, los comprobantes que no
+    # llegaron a SUNAT (se cortó internet, SUNAT estaba caída).
+    #
+    # Sin esto un pendiente se queda pendiente hasta que alguien se acuerde,
+    # y un comprobante que nunca se informa es una infracción del dueño del
+    # negocio, no nuestra. 0 lo apaga.
+    MINAT_REINTENTO_MINUTOS: int = 5
 
     # Dónde se copia cada XML firmado y cada constancia, apenas se emiten.
     #

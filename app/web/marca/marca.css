@@ -8,11 +8,11 @@
    Cinco colores, un rol cada uno. Ninguno hace dos trabajos y no entra un
    sexto:
 
-     Cordel      la tinta            #06110E
-     Jade        estructura          #0B4A3F
-     Nudo        confirma            #4EC49F
-     Lana        respira             #F2EFE6
-     Cochinilla  rechaza — y nada más  #9E1B32
+     Cordel      la tinta            #2B2D42
+     Jade        estructura          #2B2D42
+     Nudo        confirma            #8D99AE
+     Lana        respira             #EDF2F4
+     Cochinilla  rechaza — y nada más  #D90429
 
    La cochinilla es el tinte rojo que el Perú exporta desde antes de la
    Colonia. Acá tiene un permiso y uno solo: decir «rechazado». Si empieza
@@ -21,39 +21,45 @@
    ═══════════════════════════════════════════════════════════════════════ */
 
 :root {
+  --space-indigo: #2b2d42;
+  --lavender-grey: #8d99ae;
+  --platinum: #edf2f4;
+  --strawberry-red: #ef233c;
+  --flag-red: #d90429;
+
   /* --- los cinco --- */
-  --cordel:      #06110e;
-  --jade:        #0b4a3f;
-  --nudo:        #4ec49f;
-  --lana:        #f2efe6;
-  --cochinilla:  #9e1b32;
+  --cordel:      #2b2d42;
+  --jade:        #2b2d42;
+  --nudo:        #8d99ae;
+  --lana:        #edf2f4;
+  --cochinilla:  #d90429;
 
   /* --- derivados de trabajo ---
      Salen de los cinco, no son colores nuevos: son el mismo hilo más
      claro o más apagado, para que la interfaz respire sin ampliar la
      paleta. */
-  --jade-claro:   #2f6b5c;
-  --jade-tenue:   #eef5f2;
-  --nudo-tenue:   #e7f6f0;
-  --coch-claro:   #e0526a;   /* la cochinilla sobre fondo oscuro */
-  --coch-tenue:   #fbeced;
+  --jade-claro:   #8d99ae;
+  --jade-tenue:   #edf2f4;
+  --nudo-tenue:   #edf2f4;
+  --coch-claro:   #d90429;
+  --coch-tenue:   #edf2f4;
 
   /* El oro del cordel: espera. Ni confirma ni rechaza — está en camino.
      Es el único acento fuera de los cinco y existe porque «pendiente» no
      se puede decir con jade sin mentir. */
-  --espera:       #c8a94e;
-  --espera-tenue: #fbf4e2;
+  --espera:       #2b2d42;
+  --espera-tenue: #edf2f4;
 
   /* --- superficies y tinta --- */
-  --fondo:     #e8ebea;
-  --papel:     #ffffff;
-  --papel-2:   #fafbfb;
-  --linea:     #e6eae9;
-  --linea-firme: #dfe4e2;
+  --fondo:     #edf2f4;
+  --papel:     #edf2f4;
+  --papel-2:   #edf2f4;
+  --linea:     #8d99ae;
+  --linea-firme: #2b2d42;
 
-  --tinta:     #141a19;
-  --tinta-2:   #5a6a67;
-  --tinta-3:   #8d9a97;
+  --tinta:     #2b2d42;
+  --tinta-2:   #2b2d42;
+  --tinta-3:   #2b2d42;
 
   /* --- tipografía ---
      Familjen Grotesk para lo que se lee, Chivo Mono para lo que se cuenta:
@@ -62,12 +68,12 @@
 
      Las familias del sistema van detrás como respaldo: si el local se
      queda sin internet —que pasa— la pantalla sigue siendo legible. */
-  --letra:  'Familjen Grotesk', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --cifra:  'Chivo Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --letra:  'Montserrat', sans-serif;
+  --cifra:  'Montserrat', sans-serif;
 
-  --radio:   9px;
-  --radio-s: 6px;
-  --sombra:  0 1px 2px rgba(6, 17, 14, .05), 0 6px 18px rgba(6, 17, 14, .04);
+  --radio:   4px;
+  --radio-s: 4px;
+  --sombra:  none;
 }
 
 /* ── base ───────────────────────────────────────────────────────────── */
@@ -81,6 +87,21 @@ body {
   font-family: var(--letra);
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
+}
+
+.m-tarjeta { border: 1px solid var(--linea); box-shadow: none; }
+
+/* Foco visible en todas las pantallas que comparten la marca. */
+:focus-visible {
+  outline: 2px solid #ef233c;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Titular: Familjen 700 con el tracking cerrado un 3%. Es lo que le da al
@@ -148,9 +169,9 @@ body {
 .m-boton-jade {
   background: var(--jade);
   border-color: var(--jade);
-  color: #fff;
+  color: #edf2f4;
 }
-.m-boton-jade:hover { background: var(--jade-claro); border-color: var(--jade-claro); }
+.m-boton-jade:hover { background: var(--jade-claro); border-color: var(--jade-claro); color: var(--cordel); }
 
 /* ── los cuatro estados de un comprobante ────────────────────────────
    El estado se dice con el nudo, no con el color: el color acompaña. Así
@@ -172,6 +193,6 @@ body {
 .m-estado svg { flex: none; }
 
 .m-estado--emitido   { background: var(--jade-tenue);   color: var(--jade); }
-.m-estado--enviado   { background: var(--espera-tenue); color: #8a6f1f; }
+.m-estado--enviado   { background: var(--espera-tenue); color: var(--espera); }
 .m-estado--aceptado  { background: var(--nudo-tenue);   color: var(--jade); }
 .m-estado--rechazado { background: var(--coch-tenue);   color: var(--cochinilla); }

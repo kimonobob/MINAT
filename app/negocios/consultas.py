@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core import licencia as _licencia
+from app.core.config import settings
 from app.negocios import atencion, interfaces
 from app.negocios.comprobantes import ComprobanteEmitido
 from app.negocios.modelos import Negocio, Serie
@@ -373,6 +374,14 @@ def _pendientes(sesion: Session, negocio: Negocio, hoy: date) -> list[Alerta]:
     )
     if not cantidad:
         return []
+    detalle = (
+        "Se entregaron al cliente y consumieron numeración, pero SUNAT no los tiene registrados."
+    )
+    if settings.MINAT_REINTENTO_MINUTOS > 0:
+        detalle += (
+            f" MINAT los reintenta solo cada {settings.MINAT_REINTENTO_MINUTOS} minutos; "
+            "si la alerta sigue, SUNAT o la conexión siguen sin responder."
+        )
     return [
         Alerta(
             tipo="envio_incompleto",
@@ -380,10 +389,7 @@ def _pendientes(sesion: Session, negocio: Negocio, hoy: date) -> list[Alerta]:
             negocio_ruc=negocio.ruc,
             negocio_nombre=negocio.razon_social,
             titulo=f"{cantidad} comprobante(s) emitido(s) sin llegar a SUNAT",
-            detalle=(
-                "Se entregaron al cliente y consumieron numeración, pero SUNAT "
-                "no los tiene registrados."
-            ),
+            detalle=detalle,
             accion="Reintentar el envío.",
         )
     ]

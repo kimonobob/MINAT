@@ -58,3 +58,13 @@ despliegue/salida/
 
 # Paquetes de actualización generados (artefactos).
 release-*/
+
+# Paquetes de alta de un negocio (.minat): llevan el token del servicio de
+# consulta de RUC/DNI y la huella de la contraseña del dueño. Se entregan a
+# mano a cada local; el repositorio es público.
+*.minat
+
+# Lista suelta de nombres de variables de la consola. No tiene secretos (se
+# verificó: son 336 identificadores que aparecen en consola/index.html), pero
+# es un artefacto de trabajo, no código.
+_claves_render.json

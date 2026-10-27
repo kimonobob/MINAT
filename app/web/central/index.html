@@ -4,9 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Instalaciones · MINAT Central</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&family=Chivo+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/marca/tipografia.css">
 <link rel="stylesheet" href="/marca/marca.css">
 <script src="/marca/quipu.js"></script>
 <style>
@@ -23,13 +21,14 @@
 /* Los colores, la tipografía y las piezas salen de /marca/marca.css.
    Acá solo queda lo propio de este tablero. Tener una segunda paleta
    local es como se rompe un sistema de marca: no de golpe, sino un
-   #f4f4f2 a la vez. */
+   una paleta local a la vez. */
 *{ box-sizing:border-box; }
+*,*::before,*::after{ box-shadow:none !important; border-radius:4px !important; }
 
 
 .cinta{
   display:flex; align-items:center; gap:14px; flex-wrap:wrap;
-  padding:13px 22px; background:var(--papel); box-shadow:inset 0 -1px 0 var(--linea);
+  padding:13px 22px; background:var(--papel); border-bottom:1px solid var(--linea);
   position:sticky; top:0; z-index:5;
 }
 .marca{ display:flex; align-items:center; }
@@ -52,19 +51,15 @@ button:hover{ background:var(--jade-tenue); border-color:var(--jade-claro); }
 .aviso{ padding:14px 16px; border-radius:8px; background:var(--coch-tenue); color:var(--cochinilla); margin-bottom:16px; }
 
 .local{
-  background:var(--papel); border-radius:9px; margin-bottom:12px;
-  box-shadow:0 1px 2px rgba(0,0,0,.04); overflow:hidden;
-  border-left:4px solid transparent;
+  background:var(--papel); border:1px solid var(--linea); border-radius:4px; margin-bottom:12px;
+  box-shadow:none; overflow:hidden;
 }
-.local.caida{ border-left-color:var(--cochinilla); }
-.local.atencion{ border-left-color:var(--espera); }
-.local.bien{ border-left-color:var(--nudo); }
 
 .cab{ display:flex; align-items:center; gap:12px; padding:14px 18px; flex-wrap:wrap; }
 .nombre{ font-weight:600; font-size:15px; letter-spacing:-.01em; color:var(--cordel); }
 .nombre small{ display:block; font-weight:400; color:var(--tinta-3); font-size:12px; margin-top:2px; }
 .pastilla{
-  font-size:11.5px; font-weight:600; padding:3px 9px; border-radius:999px; white-space:nowrap;
+  font-size:11.5px; font-weight:600; padding:3px 9px; border:1px solid var(--linea); border-radius:4px; white-space:nowrap;
 }
 .p-ok{ background:var(--nudo-tenue); color:var(--jade); }
 .p-alerta{ background:var(--espera-tenue); color:var(--espera); }
@@ -73,7 +68,7 @@ button:hover{ background:var(--jade-tenue); border-color:var(--jade-claro); }
 
 .datos{
   display:grid; grid-template-columns:repeat(auto-fit,minmax(126px,1fr));
-  gap:1px; background:var(--linea); box-shadow:inset 0 1px 0 var(--linea);
+  gap:1px; background:var(--linea);
 }
 .dato{ background:var(--papel); padding:11px 18px; }
 .dato .k{ font-family:var(--cifra); font-size:10.5px; color:var(--tinta-3); text-transform:uppercase; letter-spacing:.12em; }
@@ -84,6 +79,19 @@ button:hover{ background:var(--jade-tenue); border-color:var(--jade-claro); }
 .motivos{ padding:10px 18px; background:var(--fondo); font-size:12.5px; color:var(--tinta-2); }
 .motivos span{ display:block; padding:2px 0; }
 .vacio{ padding:40px; text-align:center; color:var(--tinta-3); }
+button:focus-visible{ outline:2px solid #ef233c; outline-offset:3px; }
+@media (max-width:620px){
+  .cinta{ padding:10px 12px; gap:8px; }
+  .cinta .der{ width:100%; margin-left:0; flex-wrap:wrap; }
+  .cinta button{ min-height:44px; }
+  .envoltura{ margin:14px auto; padding:0 12px; }
+  .cab{ align-items:flex-start; padding:12px; }
+  .cab .der{ width:100%; margin-left:0; }
+  .dato{ padding:10px 12px; }
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{ scroll-behavior:auto !important; transition-duration:.01ms !important; }
+}
 </style>
 </head>
 <body>

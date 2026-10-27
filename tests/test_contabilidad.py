@@ -116,12 +116,18 @@ def test_el_negocio_solo_ve_sus_propios_numeros(cliente_sin_llave, sesion, negoc
 
     clave = "cuatro dragones puno"
     crear_usuario(
-        sesion, correo="chifa@correo.pe", nombre="Chifa", contrasena=clave,
-        rol=Rol.NEGOCIO, negocio_id=negocio.id,
+        sesion,
+        correo="chifa@correo.pe",
+        nombre="Chifa",
+        contrasena=clave,
+        rol=Rol.NEGOCIO,
+        negocio_id=negocio.id,
     )
     guardar(sesion, negocio, 1, importe="100.00", fecha=AHORA)
     guardar(sesion, otro_negocio, 1, importe="900.00", fecha=AHORA)
-    cliente_sin_llave.post("/api/v1/sesion", json={"correo": "chifa@correo.pe", "contrasena": clave})
+    cliente_sin_llave.post(
+        "/api/v1/sesion", json={"correo": "chifa@correo.pe", "contrasena": clave}
+    )
 
     d = cliente_sin_llave.get(f"{BASE}/contabilidad", params={"periodo": "hoy"}).json()
 

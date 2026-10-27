@@ -81,7 +81,7 @@ def main() -> None:
         raise SystemExit(f"La carpeta de interfaz no existe: {carpeta}")
     zip_bytes = _zipear_interfaz(carpeta, salida / "interfaz.zip")
     datos["interfaz"] = {"archivo": "interfaz.zip", "sha256": _sha256(zip_bytes)}
-    print(f"  interfaz.zip  ({len(zip_bytes)//1024} KB)")
+    print(f"  interfaz.zip  ({len(zip_bytes) // 1024} KB)")
 
     if args.motor:
         exe = Path(args.motor).expanduser()
@@ -89,7 +89,7 @@ def main() -> None:
             raise SystemExit(f"No encuentro el motor: {exe}")
         shutil.copy2(exe, salida / "MINAT.exe")
         datos["motor"] = {"archivo": "MINAT.exe", "sha256": _sha256(exe.read_bytes())}
-        print(f"  MINAT.exe     ({exe.stat().st_size//(1024*1024)} MB)")
+        print(f"  MINAT.exe     ({exe.stat().st_size // (1024 * 1024)} MB)")
 
     # El manifiesto: se firma el JSON exacto y se guarda en base64 para que la
     # verificación no dependa de espacios ni del orden de las claves.

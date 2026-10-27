@@ -47,6 +47,10 @@ NS_WSSE = "http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-se
 URL_BETA = "https://e-beta.sunat.gob.pe/ol-ti-itcpfegem-beta/billService"
 URL_PRODUCCION = "https://e-factura.sunat.gob.pe/ol-ti-itcpfegem/billService"
 
+# El servicio de consulta de constancias. Solo existe en producción: beta no
+# tiene uno equivalente, así que allá no hay a quién preguntar.
+URL_CONSULTA_PRODUCCION = "https://e-factura.sunat.gob.pe/ol-it-wsconscpegem/billConsultService"
+
 USUARIO_BETA = "MODDATOS"
 PASSWORD_BETA = "MODDATOS"
 
@@ -125,6 +129,19 @@ class RespuestaSunat:
 
     nombre_zip: str
     contenido_zip: bytes
+
+
+@dataclass(frozen=True)
+class RespuestaConsultaCdr:
+    """Lo que devuelve `getStatusCdr`.
+
+    Si SUNAT tiene la constancia, viene el ZIP. Si no, solo el código y el
+    mensaje: que no la tenga no es un error del servicio, es la respuesta.
+    """
+
+    codigo: str
+    mensaje: str
+    contenido_zip: bytes | None
 
 
 def _sobre(credenciales: Credenciales, cuerpo: str) -> bytes:
@@ -222,6 +239,40 @@ class ClienteSunat:
         )
         return RespuestaTicket(estado=estado, contenido_zip=datos)
 
+    def consultar_cdr(self, tipo: str, serie: str, numero: int) -> RespuestaConsultaCdr:
+        """Invoca `getStatusCdr`: pide la constancia de un comprobante ya enviado.
+
+        Es lo que rescata un envío que SUNAT sí recibió pero cuya respuesta
+        se perdió en el camino. El cliente tiene que apuntar al servicio de
+        consulta (`URL_CONSULTA_PRODUCCION`), no al de envío.
+        """
+        cuerpo = (
+            "<ser:getStatusCdr>"
+            f"<rucComprobante>{escape(self.credenciales.ruc)}</rucComprobante>"
+            f"<tipoComprobante>{escape(tipo)}</tipoComprobante>"
+            f"<serieComprobante>{escape(serie)}</serieComprobante>"
+            f"<numeroComprobante>{int(numero)}</numeroComprobante>"
+            "</ser:getStatusCdr>"
+        )
+        respuesta = self._llamar("getStatusCdr", cuerpo)
+        sobre = self._parsear(respuesta)
+        self._exigir_sin_fallo(sobre, respuesta)
+
+        estado = sobre.find(".//{*}statusCdr")
+        if estado is None:
+            raise ErrorDeEnvio(f"getStatusCdr no devolvió statusCdr: {respuesta.text[:300]}")
+
+        def texto(etiqueta: str) -> str:
+            elemento = estado.find(f"{{*}}{etiqueta}")
+            return (elemento.text or "").strip() if elemento is not None else ""
+
+        contenido = texto("content")
+        return RespuestaConsultaCdr(
+            codigo=texto("statusCode"),
+            mensaje=texto("statusMessage"),
+            contenido_zip=base64.b64decode(contenido) if contenido else None,
+        )
+
     def _llamar(self, operacion: str, cuerpo: str) -> httpx.Response:
         try:
             return httpx.post(
@@ -293,6 +344,7 @@ class ClienteSunat:
 __all__ = [
     "PASSWORD_BETA",
     "URL_BETA",
+    "URL_CONSULTA_PRODUCCION",
     "URL_PRODUCCION",
     "USUARIO_BETA",
     "ClienteSunat",
@@ -300,6 +352,7 @@ __all__ = [
     "ErrorDeEnvio",
     "EstadoTicket",
     "RechazoSunat",
+    "RespuestaConsultaCdr",
     "RespuestaSunat",
     "RespuestaTicket",
 ]

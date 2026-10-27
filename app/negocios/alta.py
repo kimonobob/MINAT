@@ -181,7 +181,7 @@ def _sujeto(certificado: CertificadoDigital) -> dict[str, str]:
 
 def _resumen_del_sujeto(sujeto: dict[str, str]) -> str:
     """Para el mensaje de error: qué RUC trae el archivo, si trae alguno."""
-    encontrados = {d for valor in sujeto.values() for d in re.findall(r"\d{11}", valor)}
+    encontrados = {d for valor in sujeto.values() for d in re.findall(r"\b\d{11}\b", valor)}
     if encontrados:
         return "el archivo es del RUC " + ", ".join(sorted(encontrados))
     return "el archivo no declara ningún RUC"

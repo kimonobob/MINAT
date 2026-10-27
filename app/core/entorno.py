@@ -100,9 +100,7 @@ def config_que_viaja() -> dict[str, str]:
 
 def filtrar_lo_que_viaja(valores: dict) -> dict[str, str]:
     """Deja pasar solo las claves permitidas de un paquete recibido."""
-    return {
-        k: str(v) for k, v in (valores or {}).items() if k in CLAVES_QUE_VIAJAN and v
-    }
+    return {k: str(v) for k, v in (valores or {}).items() if k in CLAVES_QUE_VIAJAN and v}
 
 
 __all__ = ["CLAVES_QUE_VIAJAN", "config_que_viaja", "filtrar_lo_que_viaja", "guardar"]

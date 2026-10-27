@@ -1,3 +1,4 @@
+import contextlib
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -14,6 +15,7 @@ from app.central.reportero import durante_el_servicio
 from app.core.config import settings
 from app.core.database import crear_tablas
 from app.core.registro import configurar, obtener
+from app.tributacion.reintento import reintentando_pendientes
 
 # Direcciones de red privada: 127.x, localhost, 10.x, 192.168.x y 172.16-31.x.
 # Es donde vive el sistema de un local; nada de esto es alcanzable desde
@@ -57,6 +59,13 @@ def _permitir_al_local(application: FastAPI) -> None:
 registro = obtener("arranque")
 
 
+@contextlib.asynccontextmanager
+async def _durante_el_servicio(aplicacion: FastAPI):
+    """Lo que vive mientras vive el servicio: el reportero y el reintento."""
+    async with durante_el_servicio(aplicacion), reintentando_pendientes():
+        yield
+
+
 def create_app() -> FastAPI:
     configurar()
     crear_tablas()
@@ -73,9 +82,9 @@ def create_app() -> FastAPI:
         docs_url="/docs" if settings.es_desarrollo else None,
         redoc_url="/redoc" if settings.es_desarrollo else None,
         openapi_url="/openapi.json" if settings.es_desarrollo else None,
-        # El reportero vive mientras viva el servicio: arranca con él y se
-        # apaga con él. Si no hay central configurado, no se crea nada.
-        lifespan=durante_el_servicio,
+        # El reportero y el reintento de pendientes viven mientras viva el
+        # servicio: arrancan con él y se apagan con él.
+        lifespan=_durante_el_servicio,
     )
 
     @application.get("/", tags=["General"])

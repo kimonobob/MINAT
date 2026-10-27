@@ -95,7 +95,7 @@ def componer(
         return _construir(negocio, solicitud, numero, _tipo_cambio_de(solicitud, sesion))
     except (ValidationError, ValueError) as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
 
 
@@ -184,7 +184,7 @@ def calcular(comprobante: Comprobante) -> ComprobanteCalculado:
         return TaxCalculator().calcular(comprobante)
     except ValueError as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
 
 
@@ -201,7 +201,7 @@ def previsualizar(
         siguiente = ultimo_correlativo(sesion, negocio, solicitud.tipo, solicitud.serie) + 1
     except ErrorDeNegocio as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
     return calcular(componer(negocio, solicitud, siguiente, sesion))
 
@@ -224,7 +224,7 @@ def _revisar_antes_de_gastar_numero(
         DocumentValidator().validar(componer(negocio, solicitud, siguiente, sesion))
     except ValueError as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
 
 
@@ -264,7 +264,7 @@ def emitir(
         numero = reservar_correlativo(sesion, negocio, solicitud.tipo, solicitud.serie)
     except ErrorDeNegocio as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
     return calcular(componer(negocio, solicitud, numero, sesion))
 
@@ -438,7 +438,7 @@ def firmar_enviar_y_registrar(
         sesion.add(fila)
         sesion.commit()
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={
                 "estado": "rechazado",
                 "tipo": tipo,
@@ -499,7 +499,7 @@ def firmar_enviar_y_registrar(
         cuerpo["reemitir_con_otro_numero"] = constancia.consume_numeracion(
             calculado.comprobante.tipo
         )
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=cuerpo)
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=cuerpo)
     return cuerpo
 
 
@@ -523,7 +523,7 @@ def original_de(negocio: Negocio, sesion: Session, solicitud: SolicitudNotaCredi
         )
     if original.estado == "rechazado":
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 f"{afectado.numeracion} fue rechazado por SUNAT, así que nunca existió "
                 "como comprobante: no hay nada que anular. Vuelve a emitir la venta corregida."
@@ -607,7 +607,7 @@ def componer_nota(
         )
     except (ValidationError, ValueError) as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
 
 
@@ -628,7 +628,7 @@ def emitir_la_nota(negocio: Negocio, sesion: Session, solicitud, original) -> di
         )
     except ErrorDeNegocio as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
 
     calculado = calcular(componer_nota(negocio, solicitud, original, numero))

@@ -24,17 +24,17 @@ const Quipu = (() => {
   /* La marca. Sobre retícula de 54, que es donde los nudos caen alineados
      con las cuerdas. Por debajo de 20 px los nudos se empastan y hay que
      usar la versión de una sola cuerda. */
-  function marca(tamano = 32, colorCuerda = '#4ec49f', colorFondo = '#eef5f2') {
+  function marca(tamano = 32, colorCuerda = '#2B2D42', colorFondo = '#EDF2F4') {
     const g = 3.4 * (54 / 54);
     return `<svg width="${tamano}" height="${tamano}" viewBox="0 0 54 54" aria-hidden="true" style="flex:none">
       <path d="M5 11 H49" stroke="${colorFondo}" stroke-width="${g}" stroke-linecap="round"/>
       <path d="M15 11 V40" stroke="${colorCuerda}" stroke-width="${g}" stroke-linecap="round"/>
       <path d="M27 11 V47" stroke="${colorCuerda}" stroke-width="${g}" stroke-linecap="round"/>
       <path d="M39 11 V33" stroke="${colorCuerda}" stroke-width="${g}" stroke-linecap="round"/>
-      <circle cx="15" cy="27" r="4.6" fill="#06110e" stroke="${colorFondo}" stroke-width="3.2"/>
-      <circle cx="27" cy="24" r="4.6" fill="#06110e" stroke="${colorFondo}" stroke-width="3.2"/>
-      <circle cx="27" cy="38" r="4.6" fill="#06110e" stroke="${colorFondo}" stroke-width="3.2"/>
-      <circle cx="39" cy="27" r="4.6" fill="#06110e" stroke="${colorFondo}" stroke-width="3.2"/>
+      <circle cx="15" cy="27" r="4.6" fill="#2b2d42" stroke="${colorFondo}" stroke-width="3.2"/>
+      <circle cx="27" cy="24" r="4.6" fill="#2b2d42" stroke="${colorFondo}" stroke-width="3.2"/>
+      <circle cx="27" cy="38" r="4.6" fill="#2b2d42" stroke="${colorFondo}" stroke-width="3.2"/>
+      <circle cx="39" cy="27" r="4.6" fill="#2b2d42" stroke="${colorFondo}" stroke-width="3.2"/>
     </svg>`;
   }
 
@@ -56,10 +56,10 @@ const Quipu = (() => {
   };
 
   const COLOR = {
-    emitido:   '#0b4a3f',
-    enviado:   '#8a6f1f',
-    aceptado:  '#0b4a3f',
-    rechazado: '#9e1b32'
+    emitido:   '#2B2D42',
+    enviado:   '#2B2D42',
+    aceptado:  '#2B2D42',
+    rechazado: '#D90429'
   };
 
   const ROTULO = {
@@ -97,11 +97,11 @@ const Quipu = (() => {
 
   /* El bloqueo de marca: quipu + palabra, para una cabecera. */
   function bloqueo(tamano = 30, sobreOscuro = false) {
-    const cuerda = sobreOscuro ? '#4ec49f' : '#0b4a3f';
-    const fondo = sobreOscuro ? '#06110e' : '#eef5f2';
+    const cuerda = sobreOscuro ? '#8D99AE' : '#2B2D42';
+    const fondo = sobreOscuro ? '#2b2d42' : '#EDF2F4';
     return `<span style="display:inline-flex;align-items:center;gap:9px">
       ${marca(tamano, cuerda, fondo)}
-      <span class="m-titular" style="font-size:${Math.round(tamano * 0.62)}px;color:${sobreOscuro ? '#f2efe6' : '#06110e'}">minat</span>
+      <span class="m-titular" style="font-size:${Math.round(tamano * 0.62)}px;color:${sobreOscuro ? '#EDF2F4' : '#2b2d42'}">minat</span>
     </span>`;
   }
 

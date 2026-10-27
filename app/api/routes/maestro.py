@@ -16,6 +16,7 @@ y quien cobra no debería poder bajársela desde la caja.
 from __future__ import annotations
 
 import base64
+import re
 import secrets
 from dataclasses import dataclass
 from datetime import date
@@ -329,7 +330,7 @@ def cambiar_tasa_igv(
         nueva = fijar_tasa_igv(sesion, negocio, cambio.tasa_igv)
     except TasaInvalida as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
     anotar(
         sesion,
@@ -514,12 +515,12 @@ def dar_de_alta_negocio(
         )
     except ErrorDeAlta as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
 
     if revisado.vencido:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 f"El certificado venció el {revisado.vence_el.isoformat()}. "
                 "Con un certificado vencido el negocio no puede emitir ni un comprobante: "
@@ -732,7 +733,7 @@ def generar_codigo_negocio(datos: GenerarNegocio, alc: Operador) -> dict:
                 )
             except ErrorDeAlta as error:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
                 ) from error
             cert = {"pfx_b64": datos.certificado_base64, "clave": datos.certificado_password}
         token = activacion.generar_negocio_token(
@@ -1054,11 +1055,11 @@ def renovar_certificado_del_negocio(
         revisado = revisar_certificado(cambio.certificado_base64, cambio.certificado_password, ruc)
     except ErrorDeAlta as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
     if revisado.vencido:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=(
                 f"El certificado venció el {revisado.vence_el.isoformat()}. "
                 "Renovar con uno ya vencido no sirve de nada: consigue el vigente."
@@ -1187,12 +1188,22 @@ def revisar_actualizacion(alc: Operador) -> dict:
     try:
         nueva = act.revisar()
     except act.ErrorDeActualizacion as error:
-        return {**base, "disponible": False, "motivo": str(error)}
+        # `revisado` separa dos cosas que se ven iguales desde afuera: estar
+        # al día, y no haber podido preguntar. Sin esa distinción la consola
+        # diría "al día" cuando en realidad se quedó sin internet, que es
+        # justo la mentira que hace que alguien no actualice nunca.
+        return {**base, "disponible": False, "revisado": False, "motivo": str(error)}
     if nueva is None:
-        return {**base, "disponible": False, "motivo": "Ya estás en la última versión."}
+        return {
+            **base,
+            "disponible": False,
+            "revisado": True,
+            "motivo": "Ya estás en la última versión.",
+        }
     return {
         **base,
         "disponible": True,
+        "revisado": True,
         "version": nueva.version,
         "notas": nueva.notas,
         "hay_interfaz": nueva.hay_interfaz,
@@ -1201,38 +1212,62 @@ def revisar_actualizacion(alc: Operador) -> dict:
 
 
 class FuenteDeActualizaciones(BaseModel):
-    """De dónde baja las actualizaciones ESTA instalación."""
+    """De dónde baja las actualizaciones ESTA instalación.
+
+    Un solo campo: quien lo llena no tiene por qué saber que hay dos formas.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    url: str = Field(default="", description="http://IP:puerto del servidor de MINAT")
-    repo: str = Field(default="", description='Repositorio de GitHub "dueño/repo"')
+    origen: str = Field(
+        default="", description='"usuario/repo" de GitHub, o http://IP:puerto de un servidor'
+    )
+
+
+# "dueño/repo" de GitHub: dos trozos separados por una sola barra.
+_REPO_GITHUB = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 
 
 @router.put("/actualizacion/fuente")
 def configurar_fuente_de_actualizaciones(cambio: FuenteDeActualizaciones, alc: Operador) -> dict:
     """Apunta esta instalación a dónde buscar sus actualizaciones.
 
+    Acepta las dos formas y decide sola cuál es: un repositorio de GitHub
+    (`kimonobob/MINAT`) o la dirección de un servidor (`http://IP:9000`).
+    Pedirle a alguien que distinga entre ambas sería trasladarle un detalle
+    nuestro.
+
     Lo puede hacer quien administra el negocio, no solo MINAT, y eso es
     seguro: los paquetes van FIRMADOS. Apuntar a otro sitio no permite colar
     nada -de ahí solo puede venir una actualización legítima de MINAT, o
-    ninguna-. Sin esto, un local sin la dirección puesta se quedaba sin poder
-    actualizarse y había que editarle un archivo a mano.
+    ninguna-.
     """
     from app.core import entorno
 
     _exigir(alc, Permiso.ADMINISTRAR)
-    url = cambio.url.strip().rstrip("/")
-    if url and not url.startswith(("http://", "https://")):
+    origen = cambio.origen.strip().rstrip("/")
+
+    if not origen:  # vaciar: se apaga el actualizador
+        valores = {"MINAT_ACTUALIZACION_URL": "", "MINAT_REPO_ACTUALIZACIONES": ""}
+    elif origen.startswith(("http://", "https://")):
+        valores = {"MINAT_ACTUALIZACION_URL": origen, "MINAT_REPO_ACTUALIZACIONES": ""}
+    elif _REPO_GITHUB.match(origen):
+        valores = {"MINAT_ACTUALIZACION_URL": "", "MINAT_REPO_ACTUALIZACIONES": origen}
+    else:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="La dirección debe empezar con http:// o https://",
+            detail=(
+                "No reconozco ese origen. Escribe un repositorio de GitHub "
+                "(kimonobob/MINAT) o una dirección que empiece con http://"
+            ),
         )
-    entorno.guardar(
-        {"MINAT_ACTUALIZACION_URL": url, "MINAT_REPO_ACTUALIZACIONES": cambio.repo.strip()}
-    )
-    repo = cambio.repo.strip()
-    return {"url": url, "repo": repo, "configurada": bool(url or repo)}
+
+    entorno.guardar(valores)
+    return {
+        "url": valores["MINAT_ACTUALIZACION_URL"],
+        "repo": valores["MINAT_REPO_ACTUALIZACIONES"],
+        "configurada": bool(origen),
+    }
 
 
 @router.post("/actualizacion/interfaz")
@@ -1458,7 +1493,7 @@ def anotar_alerta(
     presentes = frozenset(cuerpo.model_fields_set & {"asignado_a", "nota", "pospuesta_hasta"})
     if not presentes:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="No se mandó nada que anotar.",
         )
     try:
@@ -1476,9 +1511,28 @@ def anotar_alerta(
         )
     except atencion.ErrorDeAtencion as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
     return {"clave": cuerpo.clave, "atencion": fila.como_dict(fecha_emision_peru())}
+
+
+@router.post("/negocios/{ruc}/pendientes/reintentar")
+def reintentar_pendientes_del_negocio(ruc: str, alc: Operador, sesion: Sesion) -> dict:
+    """El botón de la alerta "sin llegar a SUNAT": reintenta ahora.
+
+    Pide ATENDER y no ADMINISTRAR: reenviar no cambia nada del negocio, solo
+    termina de informar lo que ya emitió. Es justo lo que hace el operador
+    que atiende la bandeja.
+    """
+    from app.tributacion import reintento
+
+    negocio = _negocio_en_alcance(sesion, ruc, alc)
+    _exigir(alc, Permiso.ATENDER)
+    try:
+        resultados = reintento.reintentar_pendientes(sesion, negocio)
+    except reintento.ReintentoEnCurso as error:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
+    return reintento.informe(sesion, negocio, resultados)
 
 
 class PlantillaDelTicket(BaseModel):
@@ -1599,7 +1653,7 @@ def fijar_plantilla(
         )
     except ticket.ErrorDePlantilla as error:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
         ) from error
     return {"ruc": negocio.ruc, "plantilla": guardada.como_dict()}
 

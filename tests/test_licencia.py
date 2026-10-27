@@ -24,7 +24,9 @@ def _token(ruc, dias):
 
 
 def test_una_licencia_firmada_se_acepta(admin, sesion, negocio):  # noqa: F811
-    r = admin.put(f"{BASE}/negocios/{negocio.ruc}/licencia", json={"token": _token(negocio.ruc, 30)})
+    r = admin.put(
+        f"{BASE}/negocios/{negocio.ruc}/licencia", json={"token": _token(negocio.ruc, 30)}
+    )
 
     assert r.status_code == 200
     assert r.json()["licencia"]["estado"] == "al_dia"

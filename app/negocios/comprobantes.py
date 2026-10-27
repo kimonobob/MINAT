@@ -260,13 +260,7 @@ def registrar(
         estado=estado.value,
         codigo_sunat=constancia.codigo if constancia else None,
         descripcion_sunat=constancia.descripcion if constancia else None,
-        observaciones_json=json.dumps(
-            [
-                {"codigo": o.codigo, "descripcion": o.descripcion}
-                for o in (constancia.observaciones if constancia else [])
-            ],
-            ensure_ascii=False,
-        ),
+        observaciones_json=_observaciones_json(constancia),
         items_json=json.dumps([_linea(item) for item in calculado.items], ensure_ascii=False),
         referencia_externa=referencia_externa,
         afecta_a=(comprobante.nota.afectado.numeracion_con_tipo if comprobante.nota else None),
@@ -274,6 +268,38 @@ def registrar(
         hash_firma=hash_firma,
         cdr_archivo=cdr_archivo,
     )
+
+
+def _observaciones_json(constancia: ConstanciaRecepcion | None) -> str:
+    return json.dumps(
+        [
+            {"codigo": o.codigo, "descripcion": o.descripcion}
+            for o in (constancia.observaciones if constancia else [])
+        ],
+        ensure_ascii=False,
+    )
+
+
+def anotar_constancia(
+    fila: ComprobanteEmitido, constancia: ConstanciaRecepcion, cdr_archivo: str
+) -> None:
+    """Le pone a un comprobante pendiente lo que SUNAT terminó respondiendo.
+
+    Es la otra mitad de `registrar`: aquella crea la fila sin constancia
+    cuando el envío se cae, esta la completa cuando por fin llega.
+
+    Si la constancia es un rechazo se suelta la referencia de la venta, por
+    lo mismo que en la emisión: un comprobante rechazado no cuenta como
+    emitido, y la caja tiene que poder volver a cobrar esa cuenta con los
+    datos corregidos.
+    """
+    fila.estado = constancia.estado.value
+    fila.codigo_sunat = constancia.codigo
+    fila.descripcion_sunat = (constancia.descripcion or "")[:500]
+    fila.observaciones_json = _observaciones_json(constancia)
+    fila.cdr_archivo = cdr_archivo
+    if not constancia.aceptado:
+        fila.referencia_externa = None
 
 
 def _boletas_del_resumen(
@@ -343,6 +369,7 @@ def liberar_ticket(sesion: Session, negocio: Negocio, ticket: str) -> int:
 
 __all__ = [
     "ComprobanteEmitido",
+    "anotar_constancia",
     "confirmar_resumen",
     "liberar_ticket",
     "marcar_en_ticket",

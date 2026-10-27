@@ -19,7 +19,8 @@ from app.core import actualizacion as act
 
 CLAVE_PRIVADA = Path("secretos-licencias/clave-privada.pem")
 sin_clave = pytest.mark.skipif(
-    not CLAVE_PRIVADA.exists(), reason="sin la clave privada no se pueden firmar manifiestos de prueba"
+    not CLAVE_PRIVADA.exists(),
+    reason="sin la clave privada no se pueden firmar manifiestos de prueba",
 )
 
 
@@ -92,8 +93,14 @@ def test_aplicar_interfaz_reemplaza_los_archivos(tmp_path, monkeypatch):
 
     monkeypatch.setattr(act, "_bajar_verificado", lambda url, sha: zip_bytes)
     actualizacion = act.Actualizacion(
-        version="0.4.0", notas="", hay_interfaz=True, hay_motor=False,
-        url_interfaz="http://x/interfaz.zip", sha_interfaz=None, url_motor=None, sha_motor=None,
+        version="0.4.0",
+        notas="",
+        hay_interfaz=True,
+        hay_motor=False,
+        url_interfaz="http://x/interfaz.zip",
+        sha_interfaz=None,
+        url_motor=None,
+        sha_motor=None,
     )
 
     act.aplicar_interfaz(actualizacion, destino)
