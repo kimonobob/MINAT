@@ -150,6 +150,24 @@ def almacen_aislado(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "MINAT_RESPALDO_RUTA", "")
 
 
+# Una llave Fernet válida que no protege nada: solo para pruebas.
+LLAVE_MAESTRA_DE_PRUEBA = "ZmFrZS1sbGF2ZS1kZS1wcnVlYmEtMzItYnl0ZXMtISE="
+
+
+@pytest.fixture(autouse=True)
+def llave_maestra_de_prueba(monkeypatch):
+    """Las pruebas cifran con una llave de prueba, nunca con la de la máquina.
+
+    Antes tomaban MINAT_LLAVE_MAESTRA del .env de quien las corría: los
+    secretos de prueba se cifraban con la llave real del desarrollo, y una
+    prueba podía pasar o fallar según la máquina. Quien prueba el caso "sin
+    llave" la vacía en su propia prueba.
+    """
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "MINAT_LLAVE_MAESTRA", LLAVE_MAESTRA_DE_PRUEBA)
+
+
 @pytest.fixture
 def sesion(tmp_path, monkeypatch):
     """Base de datos limpia por prueba, en un archivo temporal."""

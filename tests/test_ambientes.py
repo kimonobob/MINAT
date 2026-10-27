@@ -174,3 +174,24 @@ def test_simulado_cierra_el_resumen_diario(cliente_api, sesion, certificado, sin
     (fila,) = _filas(sesion)
     sesion.refresh(fila)
     assert fila.resumen_diario, "la boleta quedó informada en el resumen simulado"
+
+
+def test_produccion_sin_llave_maestra_no_emite(cliente_api, sesion, negocio, tmp_path, monkeypatch):
+    """La clave SOL real de un contribuyente no se guarda en claro.
+
+    La llave se vacía ANTES de cargar los secretos, como en una instalación
+    que nunca la tuvo: ahí quedan en claro, y producción no debe arrancar.
+    """
+    monkeypatch.setattr(settings, "MINAT_LLAVE_MAESTRA", "")
+    _certificar(negocio, sesion, tmp_path)
+    monkeypatch.setattr(settings, "SUNAT_ENV", "produccion")
+    monkeypatch.setattr(settings, "SUNAT_ALLOW_PRODUCTION", True)
+    negocio.sunat_usuario, negocio.sunat_password = "CHIFA01", "clave-sol"
+    sesion.commit()
+    destinos = _a_donde_va(monkeypatch)
+
+    r = cliente_api.post(ENVIAR, json=solicitud_boleta())
+
+    assert r.status_code == 503
+    assert "MINAT_LLAVE_MAESTRA" in r.json()["detail"]
+    assert destinos == []

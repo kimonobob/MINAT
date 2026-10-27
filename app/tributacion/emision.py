@@ -352,6 +352,19 @@ def conexion(negocio: Negocio) -> tuple[Credenciales, str]:
                 "revisar el certificado, la clave SOL y la inscripción del negocio."
             ),
         )
+    from app.core import secretos
+
+    if not secretos.hay_llave():
+        # Sin llave maestra, la clave SOL y la del certificado se guardan en
+        # claro (cómodo en desarrollo). Con datos reales de un contribuyente,
+        # no: producción no se habilita sin MINAT_LLAVE_MAESTRA.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Producción necesita MINAT_LLAVE_MAESTRA: sin ella la clave SOL y la del "
+                "certificado quedarían guardadas sin cifrar."
+            ),
+        )
     usuario = negocio.sunat_usuario or settings.SUNAT_USER
     password = negocio.sunat_password or settings.SUNAT_PASSWORD
     if not usuario or not password:
