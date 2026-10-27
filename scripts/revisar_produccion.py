@@ -19,12 +19,15 @@ encadenarlo en un arranque o en un despliegue.
 
 from __future__ import annotations
 
+import json
 import sys
-from datetime import timedelta
+import tempfile
+from datetime import date, timedelta
 from pathlib import Path
 
 from sqlalchemy import func, select
 
+from app.core import respaldo
 from app.core.config import settings
 from app.core.database import SesionLocal, crear_tablas
 from app.core.secretos import esta_cifrado, hay_llave
@@ -32,7 +35,7 @@ from app.negocios.comprobantes import ComprobanteEmitido
 from app.negocios.consultas import vigencia_certificado
 from app.negocios.modelos import Negocio
 from app.tributacion.domain.enums import TipoComprobante
-from app.tributacion.domain.tiempo import fecha_emision_peru
+from app.tributacion.domain.tiempo import ahora_peru_naive, fecha_emision_peru
 from app.tributacion.sunat.cdr import EstadoComprobante
 
 BIEN, OJO, GRAVE = "BIEN ", " OJO ", "GRAVE"
@@ -195,6 +198,60 @@ def revisar_respaldo(r: Revision) -> None:
         r.anotar(BIEN, "Respaldo", f"se puede escribir en {carpeta}")
     except OSError as error:
         r.anotar(GRAVE, "Respaldo", f"configurado pero NO se puede escribir: {error}")
+        return
+    revisar_foto_de_la_base(r, carpeta)
+    revisar_ensayo_de_restauracion(r)
+
+
+def revisar_foto_de_la_base(r: Revision, carpeta: Path) -> None:
+    """Los XML salen solos al respaldo; sin foto de la base no hay cómo restaurar."""
+    foto = respaldo.ultima(carpeta)
+    if foto is None:
+        r.anotar(
+            GRAVE,
+            "Foto de la base",
+            "no hay ninguna: sin ella no se puede restaurar. Corre python -m scripts.respaldar",
+        )
+        return
+    try:
+        with tempfile.TemporaryDirectory() as temporal:
+            actual = respaldo.copiar_base(
+                respaldo.archivo_de_la_base(), Path(temporal) / "minat.db"
+            )
+    except respaldo.ErrorDeRespaldo as error:
+        r.anotar(OJO, "Foto de la base", str(error))
+        return
+    cuando = f"{foto.creada_en:%d/%m %H:%M}"
+    if actual["sha256"] == foto.manifiesto["base"]["sha256"]:
+        r.anotar(BIEN, "Foto de la base", f"al día: la del {cuando} tiene todo")
+    elif ahora_peru_naive() - foto.creada_en <= timedelta(hours=2):
+        r.anotar(BIEN, "Foto de la base", f"la última es del {cuando}")
+    else:
+        r.anotar(
+            OJO,
+            "Foto de la base",
+            f"hay cambios sin respaldar desde el {cuando}: ¿MINAT_RESPALDO_MINUTOS en 0?",
+        )
+
+
+def revisar_ensayo_de_restauracion(r: Revision) -> None:
+    """Un respaldo que nunca se restauró es una esperanza, no un respaldo."""
+    evidencias = sorted(Path("data/archivo/ensayos").glob("restauracion-*.json"))
+    if not evidencias:
+        r.anotar(
+            OJO,
+            "Ensayo de restauración",
+            "nunca se hizo en este equipo: python -m scripts.ensayo_restauracion",
+        )
+        return
+    ultima = json.loads(evidencias[-1].read_text(encoding="utf-8"))
+    cuando = ultima["cuando"][:10]
+    if not ultima["comparacion"]["fiel"]:
+        r.anotar(GRAVE, "Ensayo de restauración", f"el del {cuando} NO restauró fiel")
+    elif ahora_peru_naive().date() - date.fromisoformat(cuando) > timedelta(days=90):
+        r.anotar(OJO, "Ensayo de restauración", f"el último es del {cuando}: repetirlo")
+    else:
+        r.anotar(BIEN, "Ensayo de restauración", f"fiel, el {cuando}")
 
 
 def revisar_negocios(r: Revision, sesion) -> None:

@@ -24,8 +24,8 @@ Estados: **IMPLEMENTADO** (con prueba), **PENDIENTE**, **BLOQUEADO**.
 | 14 | Tokens y sesiones | En la base solo la huella de la sesión; vencen a las 8 horas sin uso | IMPLEMENTADO |
 | 15 | Acceso a archivos | La descarga de XML/CDR compone la ruta contra la carpeta del negocio; un `..` no sale de ahí | IMPLEMENTADO |
 | 16 | Auditoría | `accesos` registra quién miró o cambió cada negocio; `comprobante_eventos`, cada cambio de estado | IMPLEMENTADO |
-| 17 | Respaldos cifrados | `MINAT_RESPALDO_RUTA` copia XML y CDR **sin cifrar**. La carpeta de destino es la que protege | PENDIENTE |
-| 18 | Recuperación ante desastres | `scripts/verificar_integridad.py` comprueba lo restaurado. No hay un ensayo documentado | PENDIENTE |
+| 17 | Respaldos cifrados | El respaldo lleva XML, CDR, certificados y la foto de la base **sin cifrar el conjunto**. Dentro de la foto, las contraseñas y la Clave SOL siguen cifradas con la llave maestra, que no viaja. La carpeta de destino es la que protege lo demás | PENDIENTE |
+| 18 | Recuperación ante desastres | Foto de la base cada hora, restauración que adelanta las series y ensayo automático con evidencia (ver abajo) | PROBADO LOCALMENTE |
 | 19 | Actualizaciones verificadas | Manifiesto firmado y SHA-256 por archivo | IMPLEMENTADO (depende del punto 6) |
 | 20 | Aislamiento entre negocios | Toda ruta con RUC verifica el alcance. Una cuenta de negocio recibe 404, no 403, para un RUC ajeno | IMPLEMENTADO |
 
@@ -56,6 +56,19 @@ Desde `015f2fc` MINAT puede usar la llave en otra ruta y cifrada. Antes no se po
 5. Si hubo alguna duda sobre la cuenta de OneDrive: generar una llave nueva, publicar una versión que confíe en ella y reemitir las licencias vigentes.
 
 No se movió ni se tocó tu llave: es una decisión tuya, y hacerlo a medias deja a los locales sin poder actualizar.
+
+## El respaldo y la llave maestra
+
+La foto de la base (`MINAT_RESPALDO_RUTA/base/`) lleva los secretos como están en la base: la contraseña de cada certificado, la Clave SOL y las llaves de las cajas, **cifradas con la llave maestra**. La llave no va en el respaldo, a propósito: un respaldo que se filtra no tiene que traer con qué abrirlo.
+
+La consecuencia hay que saberla antes del desastre, no después: **sin la llave maestra original, lo restaurado no firma.** Habría que volver a cargar el certificado y la Clave SOL de cada negocio. La restauración y el ensayo lo comprueban y lo dicen ("no abre con la llave maestra"), sin mostrar nunca un secreto.
+
+En el `.exe`, MINAT genera la llave sola la primera vez y la guarda en `MINAT-datos/.env`. El dueño ni sabe que existe. Por eso, al instalar cada local:
+
+1. Copiar `MINAT_LLAVE_MAESTRA` de su `MINAT-datos/.env` a un gestor de contraseñas (o a un papel en lugar seguro), con el RUC del local.
+2. No guardarla en la misma carpeta que el respaldo.
+
+El respaldo también lleva los certificados (`.pfx`). Un `.pfx` está protegido por su contraseña, y esa contraseña solo está cifrada en la base: sin la llave maestra no se abre. Se respaldan igual, porque un local que pierde el disco y no encuentra su `.pfx` queda días sin emitir.
 
 ## Higiene de las pruebas
 

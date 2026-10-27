@@ -26,6 +26,7 @@ from pathlib import Path
 
 from sqlalchemy import delete
 
+from app.core import respaldo
 from app.core.config import settings
 from app.core.database import SesionLocal, crear_tablas
 from app.negocios.comprobantes import ComprobanteEmitido
@@ -48,9 +49,11 @@ def respaldar() -> Path:
     )
     destino.mkdir(parents=True, exist_ok=True)
 
+    # Con la API de respaldo de SQLite y no con copy2: lo reciente vive en
+    # minat.db-wal, y copiar solo minat.db daba una base vieja.
     base = Path(settings.DATABASE_URL.split("///")[-1])
     if base.is_file():
-        shutil.copy2(base, destino / base.name)
+        respaldo.copiar_base(base, destino / base.name)
     for carpeta in CARPETAS_DE_DOCUMENTOS:
         origen = Path(carpeta)
         if origen.is_dir():

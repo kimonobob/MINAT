@@ -44,7 +44,12 @@ Estado al 27 de octubre de 2026, rama `minat-1.0`. **IMPLEMENTADO** quiere decir
 | Producción exige llave maestra | IMPLEMENTADO | `62812d1` |
 | Llave de firma movible y cifrable | IMPLEMENTADO | `015f2fc` |
 | Mover y cifrar la llave de firma real | BLOQUEADO | Decisión tuya; pasos en `SEGURIDAD.md` |
-| Ensayo de restauración desde respaldo | PENDIENTE | |
+| Foto de la base cada hora, con poda, y espejo completo (XML, CDR, certificados) | IMPLEMENTADO | `app/core/respaldo.py` |
+| Restauración que adelanta las series y revisa secretos y certificados | IMPLEMENTADO | `scripts/restaurar.py` |
+| Ensayo de restauración desde respaldo | PROBADO LOCALMENTE | Fiel, sin pérdidas, sobre los datos reales (`RELEASE_CHECKLIST.md`) |
+| Alerta de certificado que no abre | IMPLEMENTADO | Encontró dos certificados pisados por las pruebas |
+| Recuperar los certificados de 20123456789 y 20131312955 | BLOQUEADO | Historial de OneDrive o volver a cargarlos |
+| Restaurar desde el `.exe` sin Python (hoy se restaura con el script o a mano) | PENDIENTE | |
 | Respaldo cifrado | PENDIENTE | |
 | Alerta de vencimiento de licencia y período de gracia | PENDIENTE | |
 | Migrar a Python 3.12 y reconstruir el `.exe` | PENDIENTE | Python 3.10 termina su soporte en octubre de 2026 |
@@ -75,6 +80,7 @@ Ver `RELEASE_CHECKLIST.md`. Bloqueado hasta tener un negocio real habilitado y r
 
 ## Siguiente prioridad
 
-1. Mover y cifrar la llave de firma (es lo que protege las actualizaciones de todos los locales).
-2. Responder si MINAT actúa como PSE: define si el modelo de negocio necesita un registro propio.
-3. Reunir RUC, certificado y Clave SOL del chifa para el piloto.
+1. Recuperar los certificados de 20123456789 y 20131312955: hoy esos negocios no pueden firmar.
+2. Mover y cifrar la llave de firma (es lo que protege las actualizaciones de todos los locales).
+3. Responder si MINAT actúa como PSE: define si el modelo de negocio necesita un registro propio.
+4. Reunir RUC, certificado y Clave SOL del chifa para el piloto.

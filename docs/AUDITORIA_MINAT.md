@@ -6,10 +6,11 @@ Este documento se basa en el código y en pruebas ejecutadas, no en el informe a
 
 ## Resumen
 
-- Se encontraron **33 problemas**. **22 quedaron corregidos**, cada uno con su prueba (en los de comportamiento, la falla se reprodujo antes de arreglarla), **7 quedan pendientes** y **4 están bloqueados** porque dependen de algo que solo tú puedes dar (credenciales de producción, una decisión, acceso a OneDrive).
+- Se encontraron **41 problemas**. **29 quedaron corregidos**, cada uno con su prueba (en los de comportamiento, la falla se reprodujo antes de arreglarla), **7 quedan pendientes** y **5 están bloqueados** porque dependen de algo que solo tú puedes dar (credenciales de producción, una decisión, acceso a OneDrive).
 - El hallazgo más grave del lado tributario: **el resumen diario de boletas no pasaba la validación de SUNAT** (error 2992). Lo encontró la prueba en vivo contra SUNAT beta. Corregido y verificado en beta.
 - El más grave de seguridad: **una cuenta de negocio podía listar las instalaciones de todos los locales y registrar una nueva, quedándose con su llave**. Corregido.
-- Pruebas: de 725 a **784 aprobadas**, 0 fallidas. Lo más importante no es el número, sino que cada problema corregido tiene una prueba que lo reproduce.
+- El más grave de operación: **la base de datos no se respaldaba nunca**. Los XML y CDR sí salían al respaldo, pero no la numeración, los negocios, las cuentas ni los certificados: con el disco quemado no había cómo restaurar, y MINAT habría vuelto a numerar desde el 1. Corregido (puntos 34 a 41) y comprobado con un ensayo real de restauración.
+- Pruebas: de 725 a **837 aprobadas**, 0 fallidas. Lo más importante no es el número, sino que cada problema corregido tiene una prueba que lo reproduce.
 - **MINAT no está listo para un piloto comercial.** Ver la sección "Qué falta para el piloto".
 
 ## Verificación de lo que decía el informe
@@ -50,7 +51,7 @@ Estados: **IMPLEMENTADO** (código + prueba local), **PROBADO EN SUNAT BETA**, *
 | 21 | Consulta de CDR (`getStatusCdr`) sin probar en producción | Media | `app/tributacion/sunat/cliente_soap.py` | Si el formato difiere, el reintento reenvía en vez de rescatar la constancia (seguro, pero sin CDR) | Probar con credenciales reales | BLOQUEADO (credenciales de producción) |
 | 22 | Sin nota de débito ni comunicación de baja | Media | `app/tributacion/domain/enums.py` | No se pueden emitir notas de débito ni dar de baja por RA | Implementar con sus pruebas beta | PENDIENTE |
 | 23 | El resumen incluye boletas ya enviadas una por una | Media | `app/negocios/consultas.py` | Beta lo acepta (verificado). Producción no verificado | Confirmar en el piloto y con un contador | PENDIENTE |
-| 24 | XML de B001-1 y B001-2 (beta) reemplazados por las pruebas | Media | `storage/xml/20123456789/` | Se perdieron los originales; son de beta, sin valor tributario | Recuperar del historial de versiones de OneDrive | BLOQUEADO (acceso a OneDrive) |
+| 24 | XML de B001-1 y B001-2 (beta) reemplazados por las pruebas | Media | `storage/xml/20123456789/` | Se perdieron los originales; son de beta, sin valor tributario. El ensayo de restauración confirmó que tampoco están en el respaldo: las dos copias son de pruebas, distintas entre sí | Recuperar del historial de versiones de OneDrive | BLOQUEADO (acceso a OneDrive) |
 | 25 | XXE: el parser por defecto dependía de la versión de lxml | Baja | `cdr.py`, `cliente_soap.py`, `representacion.py` | No explotable con lxml 6.1.2 (probado con un ataque real) | Lector XML explícito sin entidades ni red | IMPLEMENTADO (`a4e13b8`) |
 | 26 | `alembic` apagaba los logs del proceso | Baja | `migraciones/env.py` | Errores silenciosos al migrar desde un script | `disable_existing_loggers=False` | IMPLEMENTADO (`0398bbf`) |
 | 27 | `pillow` con avisos de seguridad | Baja | `requirements-dev.txt` | Solo desarrollo; no entra al `.exe` | La versión corregida (13) no existe para Python 3.10 | PENDIENTE (con el punto 19) |
@@ -60,6 +61,14 @@ Estados: **IMPLEMENTADO** (código + prueba local), **PROBADO EN SUNAT BETA**, *
 | 31 | Prueba con fecha fija caducada | Baja | `tests/test_panel.py` | Fallaba desde el 23 de septiembre | Ya corregida antes de esta auditoría | IMPLEMENTADO |
 | 32 | Las pruebas en vivo no tenían interruptor propio | Baja | `tests/test_beta_real.py` | Bastaba `-m beta` para hablar con SUNAT | Exigen `SUNAT_ENABLE_LIVE_TESTS=true` | IMPLEMENTADO (`0a75277`) |
 | 33 | Sin evidencia de funcionamiento en producción | Crítica para vender | n/a | No se sabe si un comprobante real pasa | Piloto con un negocio real habilitado | BLOQUEADO (RUC, certificado y Clave SOL reales) |
+| 34 | La base de datos no se respaldaba nunca | Crítica | `app/tributacion/almacen.py` | Solo salían al respaldo los XML y CDR. Con el disco quemado se perdían la numeración, los negocios, las cuentas y los secretos; MINAT habría numerado desde el 1 y repetido números | Foto de la base cada hora si cambió, más una al cerrar (`app/core/respaldo.py`), con poda; restauración (`scripts/restaurar.py`) que adelanta las series; ensayo (`scripts/ensayo_restauracion.py`) | PROBADO LOCALMENTE (ensayo real del 27/10, ver `RELEASE_CHECKLIST.md`) |
+| 35 | `reiniciar.py` copiaba solo `minat.db`, sin el WAL | Alta | `scripts/reiniciar.py` | Lo reciente vive en `minat.db-wal`: la copia de hoy no tenía ni la tabla creada hoy (15 tablas de 16) | API de respaldo de SQLite, la misma de la foto | IMPLEMENTADO |
+| 36 | La copia al respaldo pisaba la que había | Alta | `app/tributacion/almacen.py` | Así se perdieron las copias de B001-1 y B001-2. Con `MINAT_ALMACEN` absoluto, la "copia" caía sobre el mismo archivo | La copia anterior queda como `.anterior-<fecha>`; ruta relativa al almacén; escritura atómica | IMPLEMENTADO |
+| 37 | La copia de B001-3 en el respaldo era la de una prueba | Alta | `MINAT-respaldo/storage/xml/` | Restaurar habría traído una B001-3 que no es la emitida. La del equipo sí era la registrada | La foto a mano y la del ensayo comparan cada XML del espejo con lo registrado y reponen el bueno; la mala quedó al lado, sin borrar | IMPLEMENTADO (repuesta en el respaldo real) |
+| 38 | Los certificados de 20123456789 y 20131312955 los pisaron las pruebas | Alta | `storage/certificates/` | Reescritos el 27/10 a las 01:05, el mismo minuto que B001-1 y B001-2. La contraseña guardada ya no los abre: esos dos negocios no pueden firmar | Recuperar las versiones anteriores a esa hora del historial de OneDrive, o volver a cargarlos desde la consola | BLOQUEADO (acceso a OneDrive o los certificados) |
+| 39 | Un certificado que no abre no daba ninguna alerta | Alta | `app/negocios/consultas.py` | El negocio se enteraba con la primera venta rechazada en la caja. Con otra llave maestra, el panel caía con un 500 | Alerta crítica `certificado_ilegible`; el panel ya no se cae | IMPLEMENTADO |
+| 40 | Un XML que la base no conoce no se detectaba | Media | `app/tributacion/integridad.py` | Hay una nota de crédito 07-B001-1 que dejó una prueba; la próxima nota de crédito B001 recibiría ese número y lo pisaría | `verificar_integridad` detecta `xml_sin_registro`, `correlativo_atrasado` y `negocio_sin_registro`. Qué hacer con ese archivo lo decides tú | IMPLEMENTADO (detección) |
+| 41 | El aviso de "sin respaldo" al arrancar no existía | Baja | `app/core/config.py` | El comentario lo prometía; nadie se enteraba | Aviso al arrancar, y alerta crítica en producción sin respaldo | IMPLEMENTADO |
 
 ## Lo que se revisó y está bien
 
@@ -86,4 +95,4 @@ Ver `docs/RELEASE_CHECKLIST.md`. En corto:
 2. RUC real, certificado registrado, usuario secundario SOL e inscripción como emisor electrónico.
 3. Probar en producción la consulta de CDR y el resumen con boletas ya enviadas.
 4. Migrar a Python 3.12 y reconstruir el `.exe`.
-5. Ensayar una restauración desde respaldo con `verificar_integridad`.
+5. Recuperar los dos certificados que pisaron las pruebas (punto 38) y guardar la llave maestra de cada local fuera del equipo: sin ella, un respaldo restaurado no firma.

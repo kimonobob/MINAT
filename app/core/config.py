@@ -183,6 +183,15 @@ class Settings(BaseSettings):
     # Vacío = sin respaldo, y MINAT lo dice al arrancar en vez de callarse.
     MINAT_RESPALDO_RUTA: str = ""
 
+    # Cada cuántos minutos se saca una foto de la base hacia
+    # MINAT_RESPALDO_RUTA/base, solo si cambió desde la anterior.
+    #
+    # Los XML y CDR salen al respaldo apenas se emiten, pero la base no: ahí
+    # viven la numeración, los negocios, las cuentas y los secretos. Sin
+    # foto de la base no hay restauración posible, y con una vieja MINAT
+    # repetiría números. 0 = solo a mano (python -m scripts.respaldar).
+    MINAT_RESPALDO_MINUTOS: int = 60
+
     # Dónde viven los XML firmados, las constancias y los certificados
     # (subcarpetas xml/, cdr/ y certificates/). Relativo a la carpeta de
     # datos de la instalación, como siempre: "storage".

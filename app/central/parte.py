@@ -26,6 +26,7 @@ from datetime import date
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core import respaldo
 from app.core.config import settings
 from app.negocios.comprobantes import ComprobanteEmitido
 from app.negocios.consultas import alertas_de, resumen_del_dia, vigencia_certificado
@@ -48,6 +49,9 @@ def armar_parte(sesion: Session, dia: date | None = None) -> dict:
         "ambiente": settings.SUNAT_ENV,
         "fecha": jornada.isoformat(),
         "respaldo_configurado": bool(settings.MINAT_RESPALDO_RUTA),
+        # Cuándo se fotografió la base por última vez, y si está fallando:
+        # un local que dejó de respaldar no se entera solo.
+        "respaldo": respaldo.estado(),
         "negocios": [_parte_de(sesion, negocio, jornada) for negocio in negocios],
     }
 

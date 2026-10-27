@@ -203,10 +203,57 @@ circuito está cerrado. Recién entonces, el resto del día.
 | Al cerrar caja | El resumen diario de boletas sale solo. Si falla, **el día no se cierra**. |
 | Cada mañana | Mirar las alertas del panel. Si nadie las mira, no avisan nada. |
 | Cada mes | `revisar_produccion`, sobre todo por el vencimiento del certificado. |
-| Antes de un cambio | `pytest`. Son 448 pruebas y tardan 40 segundos. |
+| Cada tres meses | `python -m scripts.ensayo_restauracion`: un respaldo que nunca se restauró es una esperanza. |
+| Antes de un cambio | `pytest`. Son más de 800 pruebas y tardan unos minutos. |
 
 Con varios locales, el tablero de `/central/` los muestra todos y ordena por
 quién necesita atención.
+
+---
+
+## Respaldo y restauración
+
+Con `MINAT_RESPALDO_RUTA` configurada, MINAT respalda solo:
+
+- cada XML y cada constancia, apenas se emiten (`storage/xml`, `storage/cdr`);
+- una **foto de la base** cada hora si cambió, y otra al cerrar (`base/`),
+  que es donde viven la numeración, los negocios, las cuentas y los
+  certificados (`storage/certificates`).
+
+`MINAT_RESPALDO_MINUTOS` cambia la hora (0 = solo a mano). Las fotos
+automáticas se podan: quedan las de los últimos dos días, una por día del
+último mes y una por mes del último año. Las que sacas a mano no se tocan:
+
+```bash
+python -m scripts.respaldar            # foto ahora, revisando el espejo a fondo
+python -m scripts.respaldar --listar
+```
+
+**La llave maestra no va en el respaldo.** Guárdala aparte al instalar cada
+local (ver `docs/SEGURIDAD.md`): sin ella, lo restaurado no abre la
+contraseña del certificado ni la Clave SOL.
+
+### Si el equipo del local se pierde
+
+1. En la PC nueva, instala MINAT y **ciérralo** después del primer arranque.
+2. En `MINAT-datos/.env`, pon la `MINAT_LLAVE_MAESTRA` que guardaste.
+3. Restaura desde la carpeta de respaldo (la de OneDrive, ya sincronizada):
+
+   ```bash
+   python -m scripts.restaurar --desde "C:/Users/<usuario>/OneDrive/MINAT-respaldo" ^
+     --hacia "C:/Users/<usuario>/AppData/Local/MINAT/MINAT-datos" --reemplazar
+   ```
+
+   `--reemplazar` aparta lo que el primer arranque creó en
+   `antes-de-restaurar-<fecha>/`; no borra nada. Si no hay Python en esa
+   PC, corre el comando desde la tuya, con `--hacia` en una carpeta, y
+   copia `data/` y `storage/` a `MINAT-datos`.
+4. Lee el informe. "Lista para emitir" quiere decir que la foto coincide con
+   su huella, que cada certificado abre y que ninguna serie va a repetir un
+   número: si la foto era de antes de las últimas ventas, la restauración
+   adelanta la serie hasta el último XML que hay en el respaldo, y lista
+   esas ventas para que alguien confirme que llegaron a SUNAT.
+5. Arranca MINAT y corre `python -m scripts.verificar_integridad`.
 
 ---
 

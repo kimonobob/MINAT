@@ -18,7 +18,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core import licencia as _licencia
+from app.core import respaldo
 from app.core.config import settings
+from app.core.secretos import ErrorDeSecreto
 from app.negocios import atencion, interfaces
 from app.negocios.comprobantes import ComprobanteEmitido
 from app.negocios.modelos import Negocio, Serie
@@ -259,6 +261,7 @@ def alertas_de(sesion: Session, negocio: Negocio, hoy: date | None = None) -> li
     encontradas += _pendientes(sesion, negocio, jornada)
     encontradas += _sin_actividad(sesion, negocio, jornada)
     encontradas += _certificado(negocio, jornada)
+    encontradas += _respaldo(negocio)
     orden = {Severidad.CRITICA: 0, Severidad.ALTA: 1, Severidad.MEDIA: 2}
     encontradas = sorted(encontradas, key=lambda a: orden[a.severidad])
     return _con_lo_anotado(sesion, negocio, encontradas, jornada)
@@ -472,7 +475,7 @@ def vigencia_certificado(negocio: Negocio, hoy: date | None = None) -> dict | No
             vence = CertificadoDigital.desde_pfx(
                 ruta, negocio.certificado_password or None
             ).vence_el
-        except ErrorDeFirma:
+        except (ErrorDeFirma, ErrorDeSecreto):
             return None
         _VIGENCIAS[clave] = vence
 
@@ -700,8 +703,54 @@ def comprobantes_de_todos(
     return list(sesion.execute(consulta.limit(min(limite, 500)).offset(desplazamiento)).all())
 
 
+def certificado_ilegible(negocio: Negocio) -> str | None:
+    """Por qué el certificado cargado no sirve para firmar; None si sirve o no hay.
+
+    Antes no había alerta para esto: `vigencia_certificado` devuelve None y
+    el negocio se enteraba con la primera venta rechazada en la caja. Así
+    pasaron sin aviso dos certificados que las pruebas pisaron en la carpeta
+    real. Se recuerda por archivo y por contraseña guardada, para no abrir
+    el .pfx en cada vistazo al panel.
+    """
+    if not negocio.certificado_ruta:
+        return None
+    ruta = Path(negocio.certificado_ruta)
+    try:
+        clave = (str(ruta), ruta.stat().st_mtime, negocio.certificado_password_cifrada)
+    except OSError:
+        return "no está el archivo"
+    if clave not in _ILEGIBLES:
+        try:
+            CertificadoDigital.desde_pfx(ruta, negocio.certificado_password or None)
+            _ILEGIBLES[clave] = None
+        except ErrorDeSecreto:
+            _ILEGIBLES[clave] = "su contraseña no abre con la llave maestra de este equipo"
+        except ErrorDeFirma:
+            _ILEGIBLES[clave] = "no abre con la contraseña guardada"
+    return _ILEGIBLES[clave]
+
+
+_ILEGIBLES: dict[tuple, str | None] = {}
+
+
 def _certificado(negocio: Negocio, hoy: date) -> list[Alerta]:
     """Vencido, el negocio deja de emitir de golpe. Renovarlo toma días."""
+    motivo = certificado_ilegible(negocio)
+    if motivo:
+        return [
+            Alerta(
+                tipo="certificado_ilegible",
+                severidad=Severidad.CRITICA,
+                negocio_ruc=negocio.ruc,
+                negocio_nombre=negocio.razon_social,
+                titulo="El certificado digital no se puede usar",
+                detalle=(
+                    f"{Path(negocio.certificado_ruta).name}: {motivo}. Así el negocio no "
+                    "puede firmar ningún comprobante."
+                ),
+                accion="Volver a cargar el certificado y su contraseña desde la consola.",
+            )
+        ]
     vigencia = vigencia_certificado(negocio, hoy)
     if vigencia is None or not (vigencia["vencido"] or vigencia["por_vencer"]):
         return []
@@ -728,12 +777,64 @@ def _certificado(negocio: Negocio, hoy: date) -> list[Alerta]:
     ]
 
 
+def _respaldo(negocio: Negocio) -> list[Alerta]:
+    """Sin respaldo, un disco que falla se lleva lo emitido y la numeración.
+
+    Es de la instalación y no del negocio, pero el que tiene que enterarse
+    es el dueño: le llega en su bandeja. Sin respaldo configurado solo se
+    avisa en producción; en beta y en las pruebas sería ruido.
+    """
+    info = respaldo.estado()
+    if info["configurado"]:
+        if not info["error"]:
+            return []
+        severidad = Severidad.ALTA
+        titulo = "El respaldo de la base está fallando"
+        detalle = f"La última foto de la base no se pudo guardar: {info['error']}"
+        accion = "Revisar que la carpeta de respaldo exista y tenga espacio."
+    elif settings.SUNAT_ENV.strip().lower() == "produccion":
+        severidad = Severidad.CRITICA
+        titulo = "Este equipo no tiene respaldo"
+        detalle = (
+            "Los comprobantes, sus constancias y la numeración solo viven en este disco. "
+            "Si falla, no hay desde dónde restaurar."
+        )
+        accion = (
+            "Configurar MINAT_RESPALDO_RUTA hacia una carpeta sincronizada o un disco "
+            "externo, y ensayar la restauración."
+        )
+    else:
+        return []
+    return [
+        Alerta(
+            tipo="respaldo",
+            severidad=severidad,
+            negocio_ruc=negocio.ruc,
+            negocio_nombre=negocio.razon_social,
+            titulo=titulo,
+            detalle=detalle,
+            accion=accion,
+        )
+    ]
+
+
+# Alertas de la instalación entera: en la bandeja del maestro van una vez,
+# no una por cada negocio que atiende ese equipo.
+ALERTAS_DE_LA_INSTALACION = frozenset({"respaldo"})
+
+
 def alertas_de_todos(sesion: Session, hoy: date | None = None) -> list[Alerta]:
     """Bandeja del panel maestro: todos los negocios activos."""
     negocios = sesion.scalars(select(Negocio).where(Negocio.activo.is_(True))).all()
     todas: list[Alerta] = []
+    vistas: set[str] = set()
     for negocio in negocios:
-        todas += alertas_de(sesion, negocio, hoy)
+        for alerta in alertas_de(sesion, negocio, hoy):
+            if alerta.tipo in ALERTAS_DE_LA_INSTALACION:
+                if alerta.tipo in vistas:
+                    continue
+                vistas.add(alerta.tipo)
+            todas.append(alerta)
     orden = {Severidad.CRITICA: 0, Severidad.ALTA: 1, Severidad.MEDIA: 2}
     return sorted(todas, key=lambda a: orden[a.severidad])
 

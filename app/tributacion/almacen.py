@@ -18,11 +18,14 @@ Vivía dentro de la capa de rutas, que no tenía por qué saber de discos.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
+from app.core import respaldo
 from app.core.config import settings
 from app.core.registro import obtener
 from app.negocios.modelos import Negocio
+from app.tributacion.domain.tiempo import ahora_peru_naive
 
 registro = obtener("almacen")
 
@@ -64,13 +67,25 @@ def _respaldar(destino: Path, contenido: bytes) -> None:
     Nunca interrumpe la emision: si el respaldo falla -el disco de red no
     responde, la carpeta esta llena- se avisa y se sigue. Quedarse sin copia
     es malo; no poder cobrar es peor.
+
+    Y nunca pisa una copia distinta: un comprobante se escribe una sola vez,
+    así que si el respaldo ya tiene otro archivo con ese nombre, alguno de
+    los dos es el bueno y no le toca a esta copia decidir cuál. El que había
+    se aparta con `.anterior-<fecha>` al lado. Así se perdieron las copias
+    de B001-1 y B001-2, cuando las pruebas escribían en la carpeta real.
     """
     if not settings.MINAT_RESPALDO_RUTA:
         return
     try:
-        copia = Path(settings.MINAT_RESPALDO_RUTA).expanduser() / destino
-        copia.parent.mkdir(parents=True, exist_ok=True)
-        copia.write_bytes(contenido)
+        copia = respaldo.ruta_en_espejo(destino)
+        if copia.exists():
+            if copia.read_bytes() == contenido:
+                return
+            marca = f"{ahora_peru_naive():%Y%m%d-%H%M%S}"
+            apartada = copia.with_name(f"{copia.name}.anterior-{marca}")
+            os.replace(copia, apartada)
+            registro.warning("El respaldo tenía otro %s: quedó como %s", copia.name, apartada.name)
+        respaldo.escribir_atomico(copia, contenido)
     except OSError as error:  # pragma: no cover - depende del disco
         registro.warning("No se pudo respaldar %s: %s", destino, error)
 

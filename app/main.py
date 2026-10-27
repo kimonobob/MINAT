@@ -15,6 +15,7 @@ from app.central.reportero import durante_el_servicio
 from app.core.config import settings
 from app.core.database import crear_tablas
 from app.core.registro import configurar, obtener
+from app.core.respaldo import respaldando
 from app.tributacion.reintento import reintentando_pendientes
 
 # Direcciones de red privada: 127.x, localhost, 10.x, 192.168.x y 172.16-31.x.
@@ -61,8 +62,8 @@ registro = obtener("arranque")
 
 @contextlib.asynccontextmanager
 async def _durante_el_servicio(aplicacion: FastAPI):
-    """Lo que vive mientras vive el servicio: el reportero y el reintento."""
-    async with durante_el_servicio(aplicacion), reintentando_pendientes():
+    """Lo que vive mientras vive el servicio: el reportero, el reintento y el respaldo."""
+    async with durante_el_servicio(aplicacion), reintentando_pendientes(), respaldando():
         yield
 
 
@@ -82,8 +83,8 @@ def create_app() -> FastAPI:
         docs_url="/docs" if settings.es_desarrollo else None,
         redoc_url="/redoc" if settings.es_desarrollo else None,
         openapi_url="/openapi.json" if settings.es_desarrollo else None,
-        # El reportero y el reintento de pendientes viven mientras viva el
-        # servicio: arrancan con él y se apagan con él.
+        # El reportero, el reintento de pendientes y la foto de la base viven
+        # mientras viva el servicio: arrancan con él y se apagan con él.
         lifespan=_durante_el_servicio,
     )
 

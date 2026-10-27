@@ -194,6 +194,8 @@ function motivos(inst) {
   }
   if (inst.respaldo_configurado === false) {
     razones.push({ grave: false, texto: 'Sin respaldo configurado: los XML solo viven en esa PC.' });
+  } else if (inst.respaldo && inst.respaldo.error) {
+    razones.push({ grave: true, texto: 'El respaldo de la base está fallando: ' + inst.respaldo.error });
   }
   return razones;
 }

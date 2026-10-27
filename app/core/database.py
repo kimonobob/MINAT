@@ -71,7 +71,7 @@ def registrar_modelos() -> None:
     from app.tributacion import cambio  # noqa: F401
 
 
-def crear_tablas() -> None:
+def crear_tablas(en: Engine | None = None) -> None:
     """Deja el esquema listo, sin migraciones.
 
     Hay dos caminos y la diferencia importa:
@@ -94,13 +94,16 @@ def crear_tablas() -> None:
     local, donde no hay nadie que corra migraciones, una base creada por una
     versión vieja se quedaría sin las columnas nuevas y todo reventaría con
     500. Por eso, después de crear, se reconcilian las columnas que falten.
+
+    `en` es otra base que no es la del servicio: la restauración la usa para
+    dejar una base restaurada igual que la dejaría el arranque.
     """
     registrar_modelos()
-    Base.metadata.create_all(bind=motor)
-    _agregar_columnas_que_falten()
+    Base.metadata.create_all(bind=en or motor)
+    _agregar_columnas_que_falten(en or motor)
 
 
-def _agregar_columnas_que_falten() -> None:
+def _agregar_columnas_que_falten(motor: Engine) -> None:
     """Le agrega a cada tabla las columnas nuevas del modelo que no tenga.
 
     Es el punto ciego de `create_all`, y la causa de que una instalación
