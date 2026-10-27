@@ -342,6 +342,19 @@ class ClienteSunat:
         return RechazoSunat(codigo=codigo or "desconocido", mensaje=mensaje or "sin detalle")
 
 
+def cliente_para(credenciales: Credenciales, url: str):
+    """El cliente que corresponde a esa dirección: SUNAT de verdad o la simulada.
+
+    Todo lo que habla con SUNAT pasa por acá, así que el modo simulado no
+    tiene que acordarse en cada sitio. La dirección la decide `conexion()`.
+    """
+    if url.startswith("simulado:"):
+        from app.tributacion.sunat.simulado import ClienteSunatSimulado
+
+        return ClienteSunatSimulado(credenciales, url=url)
+    return ClienteSunat(credenciales, url=url.split("?", 1)[0])
+
+
 __all__ = [
     "PASSWORD_BETA",
     "URL_BETA",
@@ -356,4 +369,5 @@ __all__ = [
     "RespuestaConsultaCdr",
     "RespuestaSunat",
     "RespuestaTicket",
+    "cliente_para",
 ]

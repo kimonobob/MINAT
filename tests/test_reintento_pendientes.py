@@ -123,6 +123,7 @@ def _pendientes(cliente_api, negocio, sesion, tmp_path, monkeypatch, cuantos=1, 
 
 def _en_produccion(monkeypatch, negocio, sesion):
     monkeypatch.setattr(settings, "SUNAT_ENV", "produccion")
+    monkeypatch.setattr(settings, "SUNAT_ALLOW_PRODUCTION", True)
     negocio.sunat_usuario = "CHIFA01"
     negocio.sunat_password = "clave-sol"
     sesion.commit()
@@ -495,6 +496,7 @@ def test_la_ronda_automatica_sigue_si_un_negocio_no_tiene_clave_sol(
     """En producción sin clave SOL no hay cómo enviar; la ronda no revienta por eso."""
     _pendientes(cliente_api, negocio, sesion, tmp_path, monkeypatch)
     monkeypatch.setattr(settings, "SUNAT_ENV", "produccion")
+    monkeypatch.setattr(settings, "SUNAT_ALLOW_PRODUCTION", True)
     monkeypatch.setattr(settings, "SUNAT_USER", "")
     monkeypatch.setattr(settings, "SUNAT_PASSWORD", "")
 

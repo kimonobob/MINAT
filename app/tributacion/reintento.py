@@ -61,12 +61,10 @@ from app.tributacion.sunat.cdr import (
     leer_cdr,
 )
 from app.tributacion.sunat.cliente_soap import (
-    URL_CONSULTA_PRODUCCION,
-    URL_PRODUCCION,
-    ClienteSunat,
     Credenciales,
     ErrorDeEnvio,
     RechazoSunat,
+    cliente_para,
 )
 from app.tributacion.sunat.empaquetado import (
     ErrorDeEmpaquetado,
@@ -126,7 +124,7 @@ def reintentar_uno(
     url: str,
 ) -> Resultado:
     """Pregunta, y si SUNAT no lo tiene, reenvía. Deja la fila al día sin guardarla."""
-    if url == URL_PRODUCCION:
+    if settings.SUNAT_ENV.strip().lower() == "produccion":
         rescatado = _preguntar(negocio, fila, credenciales)
         if rescatado is not None:
             return rescatado
@@ -149,7 +147,7 @@ def _preguntar(
     registrarlo dos veces.
     """
     try:
-        respuesta = ClienteSunat(credenciales, url=URL_CONSULTA_PRODUCCION).consultar_cdr(
+        respuesta = cliente_para(credenciales, settings.SUNAT_CONSULTA_URL).consultar_cdr(
             fila.tipo, fila.serie, fila.numero
         )
     except (ErrorDeEnvio, RechazoSunat) as error:
@@ -170,7 +168,7 @@ def _reenviar(
 
     paquete = reempaquetar(ruta.name, ruta.read_bytes())
     try:
-        respuesta = ClienteSunat(credenciales, url=url).enviar_comprobante(
+        respuesta = cliente_para(credenciales, url).enviar_comprobante(
             nombre_zip(ruta.name), paquete
         )
     except ErrorDeEnvio as error:

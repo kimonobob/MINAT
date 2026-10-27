@@ -56,10 +56,43 @@ class Settings(BaseSettings):
 
     DATABASE_URL: str = "sqlite:///./data/minat.db"
 
+    # A qué SUNAT se le habla. Tres valores, y nada más:
+    #
+    # - "simulado": no sale a la red. Una SUNAT de mentira acepta todo, para
+    #   demostraciones, capacitar a una cajera o trabajar sin internet. Lo
+    #   emitido así no tiene ningún valor y lo dice en su descripción.
+    # - "beta": el servicio de pruebas de SUNAT. Revisa de verdad, no registra.
+    # - "produccion": comprobantes reales. Además exige SUNAT_ALLOW_PRODUCTION.
+    #
+    # Antes, cualquier valor distinto de "beta" era producción: un "Beta" o un
+    # "prueba" mal escrito emitía comprobantes reales. Ahora un valor que no
+    # es uno de los tres no emite nada.
     SUNAT_ENV: str = "beta"
     SUNAT_RUC: str = ""
     SUNAT_USER: str = ""
     SUNAT_PASSWORD: str = ""
+
+    # El segundo candado de producción. SUNAT_ENV=produccion solo no basta:
+    # hace falta además esto en true, puesto a propósito por quien habilita
+    # el local después de revisar certificado, clave SOL e inscripción.
+    SUNAT_ALLOW_PRODUCTION: bool = False
+
+    # Las direcciones de SUNAT, configurables para no tenerlas repetidas en
+    # el código. El WSDL es la misma dirección terminada en "?wsdl"; si se
+    # pega así, MINAT le quita el "?wsdl".
+    SUNAT_BETA_URL: str = "https://e-beta.sunat.gob.pe/ol-ti-itcpfegem-beta/billService"
+    SUNAT_PRODUCCION_URL: str = "https://e-factura.sunat.gob.pe/ol-ti-itcpfegem/billService"
+    SUNAT_CONSULTA_URL: str = "https://e-factura.sunat.gob.pe/ol-it-wsconscpegem/billConsultService"
+
+    # Usuario y clave de BETA. Son los públicos que publica SUNAT en el manual
+    # del programador ([RUC]MODDATOS / MODDATOS): no son un secreto. Nunca se
+    # pone acá una Clave SOL real.
+    SUNAT_BETA_USERNAME: str = "MODDATOS"
+    SUNAT_BETA_PASSWORD: str = "MODDATOS"
+
+    # Las pruebas que hablan con SUNAT beta de verdad (`pytest -m beta` y
+    # scripts/pruebas_beta.py) no corren si esto no está en true.
+    SUNAT_ENABLE_LIVE_TESTS: bool = False
 
     CERTIFICATE_PATH: str = ""
     CERTIFICATE_PASSWORD: str = ""

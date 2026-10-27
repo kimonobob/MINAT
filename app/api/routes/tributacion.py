@@ -49,9 +49,9 @@ from app.tributacion.emision import (
 )
 from app.tributacion.sunat.cdr import leer_cdr
 from app.tributacion.sunat.cliente_soap import (
-    ClienteSunat,
     ErrorDeEnvio,
     RechazoSunat,
+    cliente_para,
 )
 from app.tributacion.sunat.empaquetado import (
     empaquetar,
@@ -289,7 +289,7 @@ def enviar_resumen_diario(resumen: ResumenDiario, negocio: NegocioActual, sesion
     archivo = resumen.nombre_archivo
     paquete = empaquetar(archivo, firmar_xml(generar_resumen_xml(resumen), certificado))
     try:
-        ticket = ClienteSunat(credenciales, url=url).enviar_resumen(nombre_zip(archivo), paquete)
+        ticket = cliente_para(credenciales, url).enviar_resumen(nombre_zip(archivo), paquete)
     except RechazoSunat as rechazo:
         # El correlativo queda gastado a propósito: un hueco en la
         # numeración de resúmenes es preferible a un identificador repetido.
@@ -330,7 +330,7 @@ def consultar_ticket(ticket: str, negocio: NegocioActual, sesion: Sesion) -> dic
     """
     credenciales, url = conexion(negocio)
     try:
-        respuesta = ClienteSunat(credenciales, url=url).consultar_ticket(ticket)
+        respuesta = cliente_para(credenciales, url).consultar_ticket(ticket)
     except RechazoSunat as rechazo:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

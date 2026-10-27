@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from app.core.config import settings
 from app.tributacion.domain.cliente import Cliente
 from app.tributacion.domain.comprobante import Comprobante
 from app.tributacion.domain.empresa import EmpresaEmisora, Establecimiento
@@ -34,7 +35,15 @@ from app.tributacion.sunat.empaquetado import empaquetar, extraer_xml, nombre_zi
 from app.tributacion.sunat.firma import CertificadoDigital, firmar_xml
 from app.tributacion.sunat.xml_builder import generar_xml, nombre_archivo
 
-pytestmark = pytest.mark.beta
+pytestmark = [
+    pytest.mark.beta,
+    # Seleccionarla con -m beta no basta: hablar con SUNAT de verdad se
+    # habilita a propósito, con SUNAT_ENABLE_LIVE_TESTS=true.
+    pytest.mark.skipif(
+        not settings.SUNAT_ENABLE_LIVE_TESTS,
+        reason="Pruebas en vivo apagadas: SUNAT_ENABLE_LIVE_TESTS=true para correrlas",
+    ),
+]
 
 etree = pytest.importorskip("lxml.etree")
 

@@ -63,10 +63,10 @@ from app.tributacion.sunat.cdr import ErrorDeCDR, clasificar, fallo_definitivo, 
 from app.tributacion.sunat.cliente_soap import (
     URL_BETA,
     URL_PRODUCCION,
-    ClienteSunat,
     Credenciales,
     ErrorDeEnvio,
     RechazoSunat,
+    cliente_para,
 )
 from app.tributacion.sunat.empaquetado import (
     ErrorDeEmpaquetado,
@@ -310,10 +310,48 @@ def certificado_de(negocio: Negocio) -> CertificadoDigital:
         ) from error
 
 
+AMBIENTES = ("simulado", "beta", "produccion")
+
+
 def conexion(negocio: Negocio) -> tuple[Credenciales, str]:
-    """Credenciales SOL del negocio y ambiente al que se envía."""
-    if settings.SUNAT_ENV == "beta":
-        return Credenciales.beta(negocio.ruc), URL_BETA
+    """Credenciales del negocio y dirección de la SUNAT a la que se envía.
+
+    Producción tiene dos candados: SUNAT_ENV=produccion y además
+    SUNAT_ALLOW_PRODUCTION=true. Y un ambiente que no es uno de los tres no
+    emite: antes cualquier valor distinto de "beta" era producción, así que
+    un error de tipeo mandaba comprobantes reales.
+    """
+    ambiente = settings.SUNAT_ENV.strip().lower()
+    if ambiente not in AMBIENTES:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                f"SUNAT_ENV={settings.SUNAT_ENV!r} no es un ambiente válido "
+                f"({', '.join(AMBIENTES)}). Por seguridad no se emite nada."
+            ),
+        )
+    if ambiente == "simulado":
+        from app.tributacion.sunat.simulado import URL_SIMULADA
+
+        return Credenciales.beta(negocio.ruc), URL_SIMULADA
+    if ambiente == "beta":
+        return (
+            Credenciales(
+                ruc=negocio.ruc,
+                usuario=settings.SUNAT_BETA_USERNAME,
+                password=settings.SUNAT_BETA_PASSWORD,
+            ),
+            settings.SUNAT_BETA_URL or URL_BETA,
+        )
+    if not settings.SUNAT_ALLOW_PRODUCTION:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Producción está bloqueada en esta instalación: falta "
+                "SUNAT_ALLOW_PRODUCTION=true. Se habilita a propósito, después de "
+                "revisar el certificado, la clave SOL y la inscripción del negocio."
+            ),
+        )
     usuario = negocio.sunat_usuario or settings.SUNAT_USER
     password = negocio.sunat_password or settings.SUNAT_PASSWORD
     if not usuario or not password:
@@ -326,7 +364,7 @@ def conexion(negocio: Negocio) -> tuple[Credenciales, str]:
         )
     return (
         Credenciales(ruc=negocio.ruc, usuario=usuario, password=password),
-        URL_PRODUCCION,
+        settings.SUNAT_PRODUCCION_URL or URL_PRODUCCION,
     )
 
 
@@ -443,7 +481,7 @@ def firmar_enviar_y_registrar(
     sesion.commit()
 
     try:
-        respuesta = ClienteSunat(credenciales, url=url).enviar_comprobante(paquete_nombre, paquete)
+        respuesta = cliente_para(credenciales, url).enviar_comprobante(paquete_nombre, paquete)
     except RechazoSunat as rechazo:
         if not fallo_definitivo(rechazo.codigo):
             # SUNAT no pudo procesarlo (0100-0999) o contestó algo que no se
