@@ -432,6 +432,9 @@ def configurar_consulta(cambio: ConfigConsulta, alc: Operador) -> dict:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="El servicio de consulta lo configura MINAT, no el negocio.",
         )
+    # Ser de MINAT no basta: el contador también lo es, y solo mira. Esto
+    # escribe en el .env de la instalación.
+    _exigir(alc, Permiso.ADMINISTRAR)
     token = cambio.token.strip()
     valores = dict(_DECOLECTA)
     # El mismo token sirve para los tres servicios de Decolecta.
