@@ -183,6 +183,17 @@ class Settings(BaseSettings):
     # Vacío = sin respaldo, y MINAT lo dice al arrancar en vez de callarse.
     MINAT_RESPALDO_RUTA: str = ""
 
+    # Dónde viven los XML firmados, las constancias y los certificados
+    # (subcarpetas xml/, cdr/ y certificates/). Relativo a la carpeta de
+    # datos de la instalación, como siempre: "storage".
+    #
+    # Existe para que las pruebas escriban en una carpeta temporal. Antes
+    # escribían en la del proyecto, con el mismo RUC de prueba y desde el
+    # número 1: pisaron los XML de las boletas de beta B001-1 y B001-2, y
+    # como el .env del desarrollo tenía respaldo, también sus copias. Lo
+    # encontró scripts/verificar_integridad.py en su primera corrida.
+    MINAT_ALMACEN: str = "storage"
+
     # Carpeta del sistema del local (su POS) para servirlo desde MINAT.
     #
     # Con esto el punto de venta del negocio queda en /local, en el MISMO

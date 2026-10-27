@@ -213,14 +213,19 @@ def _digerir_documento(documento: etree._Element, algoritmo: Algoritmo) -> str:
     return base64.b64encode(resumen.finalize()).decode("ascii")
 
 
-def verificar_firma(xml: str) -> bool:
+def verificar_firma(xml: str | bytes) -> bool:
     """Comprueba digest y firma usando el certificado incrustado en el XML.
 
     Reproduce lo que hará SUNAT: recalcula el digest del documento sin la
     firma y valida SignatureValue contra la llave pública del certificado.
     Sirve para probar el firmador sin depender de la red.
+
+    Acepta los bytes tal como quedaron en el disco (ISO-8859-1, con su
+    declaración): es como se verifica que un XML guardado no se tocó.
+    Pasarlos por texto y volver a UTF-8 cambiaría las tildes y daría un
+    falso "alterado".
     """
-    documento = etree.fromstring(xml.encode("utf-8"))
+    documento = etree.fromstring(xml if isinstance(xml, bytes) else xml.encode("utf-8"))
     firma = documento.find(f".//{{{cat.NS_DS}}}Signature")
     if firma is None:
         raise ErrorDeFirma("El XML no está firmado")

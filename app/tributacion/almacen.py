@@ -27,9 +27,14 @@ from app.negocios.modelos import Negocio
 registro = obtener("almacen")
 
 
+def carpeta(cual: str) -> Path:
+    """La carpeta de un tipo de archivo: "xml", "cdr" o "certificates"."""
+    return Path(settings.MINAT_ALMACEN) / cual
+
+
 def guardar_cdr(nombre: str, contenido: bytes, negocio: Negocio) -> Path:
     """Cada negocio guarda lo suyo en su propia carpeta."""
-    return _escribir(Path("storage/cdr") / negocio.ruc / nombre, contenido)
+    return _escribir(carpeta("cdr") / negocio.ruc / nombre, contenido)
 
 
 def guardar_xml(nombre: str, contenido: bytes, negocio: Negocio) -> Path:
@@ -38,7 +43,7 @@ def guardar_xml(nombre: str, contenido: bytes, negocio: Negocio) -> Path:
     Se guarda antes de enviarlo: si el envío se corta a media respuesta, el
     documento ya existe y se puede reintentar o entregar al cliente.
     """
-    return _escribir(Path("storage/xml") / negocio.ruc / nombre, contenido)
+    return _escribir(carpeta("xml") / negocio.ruc / nombre, contenido)
 
 
 def _escribir(destino: Path, contenido: bytes) -> Path:
@@ -70,4 +75,4 @@ def _respaldar(destino: Path, contenido: bytes) -> None:
         registro.warning("No se pudo respaldar %s: %s", destino, error)
 
 
-__all__ = ["guardar_cdr", "guardar_xml"]
+__all__ = ["carpeta", "guardar_cdr", "guardar_xml"]

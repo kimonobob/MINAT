@@ -1686,8 +1686,8 @@ def _quien_firma(alc: Alcance, declarado: str | None) -> str | None:
 
 ARCHIVOS = {
     # nombre en la ruta -> (carpeta, columna que guarda el nombre, qué es)
-    "xml": ("storage/xml", "xml_archivo", "el comprobante firmado"),
-    "cdr": ("storage/cdr", "cdr_archivo", "la constancia de SUNAT"),
+    "xml": ("xml", "xml_archivo", "el comprobante firmado"),
+    "cdr": ("cdr", "cdr_archivo", "la constancia de SUNAT"),
 }
 
 
@@ -1747,7 +1747,10 @@ def descargar_archivo(
             detail=f"{negocio.razon_social} no tiene el comprobante {serie}-{numero:08d}.",
         )
 
-    carpeta, columna, que_es = ARCHIVOS[cual]
+    from app.tributacion.almacen import carpeta as carpeta_de
+
+    subcarpeta, columna, que_es = ARCHIVOS[cual]
+    carpeta = carpeta_de(subcarpeta)
     nombre = getattr(comprobante, columna)
     if not nombre:
         raise HTTPException(

@@ -34,7 +34,13 @@ from pathlib import Path
 from app.tributacion.domain.tiempo import fecha_emision_peru
 from app.tributacion.sunat.firma import CertificadoDigital, ErrorDeFirma
 
-CARPETA_CERTIFICADOS = Path("storage/certificates")
+
+def carpeta_de_certificados() -> Path:
+    """Dónde queda el .pfx de cada negocio (configurable con MINAT_ALMACEN)."""
+    from app.tributacion.almacen import carpeta
+
+    return carpeta("certificates")
+
 
 # Un .pfx de verdad pesa unos pocos KB. El tope está para que un archivo
 # equivocado —un PDF, una foto— no llegue a intentar abrirse.
@@ -193,16 +199,16 @@ def guardar_certificado(revisado: CertificadoRevisado, ruc: str) -> Path:
     Un archivo por contribuyente y nunca compartido. El nombre es el RUC
     justamente para que no haya forma de confundirse al mirar la carpeta.
     """
-    CARPETA_CERTIFICADOS.mkdir(parents=True, exist_ok=True)
-    destino = CARPETA_CERTIFICADOS / f"{ruc}.pfx"
+    destino = carpeta_de_certificados() / f"{ruc}.pfx"
+    destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_bytes(revisado.contenido)
     return destino
 
 
 __all__ = [
-    "CARPETA_CERTIFICADOS",
     "CertificadoRevisado",
     "ErrorDeAlta",
+    "carpeta_de_certificados",
     "guardar_certificado",
     "revisar_certificado",
     "validar_ruc",

@@ -134,6 +134,22 @@ def sin_servicios_externos(monkeypatch):
             monkeypatch.setattr(settings, ajuste, "")
 
 
+@pytest.fixture(autouse=True)
+def almacen_aislado(tmp_path, monkeypatch):
+    """Ninguna prueba escribe en la carpeta de datos de verdad, ni en su respaldo.
+
+    Antes los XML, constancias y certificados de las pruebas caían en
+    storage/ del proyecto, con el RUC de prueba y desde el número 1: pisaron
+    los XML de las boletas que se habían mandado a SUNAT beta, y como el .env
+    del desarrollo tenía MINAT_RESPALDO_RUTA, también sus copias. Una prueba
+    hasta borraba el XML de B001-00000001 al terminar.
+    """
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "MINAT_ALMACEN", str(tmp_path / "storage"))
+    monkeypatch.setattr(settings, "MINAT_RESPALDO_RUTA", "")
+
+
 @pytest.fixture
 def sesion(tmp_path, monkeypatch):
     """Base de datos limpia por prueba, en un archivo temporal."""

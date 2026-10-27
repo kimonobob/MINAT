@@ -186,9 +186,9 @@ def test_un_ruc_invalido_no_crea_nada(admin, sesion):  # noqa: F811
 
 def test_un_certificado_ajeno_no_crea_nada(admin, sesion):  # noqa: F811
     """Y lo importante: tampoco deja el .pfx escrito en disco."""
-    from app.negocios.alta import CARPETA_CERTIFICADOS
+    from app.negocios.alta import carpeta_de_certificados
 
-    destino = CARPETA_CERTIFICADOS / f"{RUC_VALIDO}.pfx"
+    destino = carpeta_de_certificados() / f"{RUC_VALIDO}.pfx"
     existia = destino.exists()
 
     respuesta = admin.post(BASE, json=cuerpo(certificado_base64=_pfx("20100070970")))

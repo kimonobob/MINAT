@@ -303,13 +303,14 @@ def test_se_puede_bajar_el_xml_de_un_comprobante(admin, sesion, negocio, tmp_pat
     El XML *es* el comprobante: hay obligación de conservarlo y de poder
     mostrarlo. Antes el botón del panel no hacía nada.
     """
-    from pathlib import Path
 
     fila = guardar(sesion, negocio, 1)
     fila.xml_archivo = "20123456789-03-B001-00000001.xml"
     sesion.commit()
 
-    destino = Path("storage/xml") / negocio.ruc / fila.xml_archivo
+    from app.tributacion.almacen import carpeta
+
+    destino = carpeta("xml") / negocio.ruc / fila.xml_archivo
     destino.parent.mkdir(parents=True, exist_ok=True)
     destino.write_bytes(b"<Invoice/>")
     try:
