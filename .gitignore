@@ -43,6 +43,13 @@ storage/admin_key.txt
 # Copias de la base local antes de un cambio de esquema.
 data/archivo/
 
+# La autoridad y el certificado propios de la red del local (tls_local.py):
+# son de esa PC, y sus llaves privadas no salen de ella.
+data/tls/
+
+# Los candados de las tareas de fondo (app/core/turno.py).
+data/.turno-*
+
 # Empaquetado de escritorio
 dist/
 build/

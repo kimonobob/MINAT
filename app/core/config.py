@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -192,6 +193,14 @@ class Settings(BaseSettings):
     # repetiría números. 0 = solo a mano (python -m scripts.respaldar).
     MINAT_RESPALDO_MINUTOS: int = 60
 
+    # La foto de la base va cifrada (con una llave derivada de la maestra):
+    # quien entra a la carpeta sincronizada no lee correos, clientes ni la
+    # numeración. La contracara: sin la MINAT_LLAVE_MAESTRA original del
+    # local, esa foto no se abre. Por eso la llave maestra se guarda fuera
+    # del equipo el día de la instalación. Apagarlo es una decisión de quien
+    # opera, no un arreglo.
+    MINAT_RESPALDO_CIFRADO: bool = True
+
     # Dónde viven los XML firmados, las constancias y los certificados
     # (subcarpetas xml/, cdr/ y certificates/). Relativo a la carpeta de
     # datos de la instalación, como siempre: "storage".
@@ -213,12 +222,22 @@ class Settings(BaseSettings):
     # propio proyecto. MINAT no lleva dentro el POS de ningún cliente.
     MINAT_POS_RUTA: str = ""
 
-    # Exigir licencia (suscripción) vigente para emitir. Apagado por defecto:
-    # en beta y en desarrollo nadie paga todavía y bloquear la emisión sería
-    # dispararse en el pie. Se prende cuando MINAT pasa a ser un producto de
-    # pago; ahí, un negocio sin licencia vigente deja de emitir (bloqueo
-    # suave: sigue viendo y exportando lo suyo). Ver `app/core/licencia.py`.
-    MINAT_EXIGIR_LICENCIA: bool = False
+    # Exigir licencia (suscripción) vigente para emitir. Sin decir nada, se
+    # exige en producción y no en beta ni en simulado: en pruebas nadie paga
+    # todavía, y en producción MINAT es un producto de pago. Antes estaba
+    # apagado siempre, y un local en producción emitía sin licencia porque
+    # nadie se acordó de prenderlo. Se puede forzar con true o false (un local
+    # propio, por ejemplo). Sin licencia vigente el negocio deja de emitir
+    # (bloqueo suave: sigue viendo y exportando lo suyo). Ver
+    # `app/core/licencia.py`.
+    MINAT_EXIGIR_LICENCIA: bool | None = None
+
+    @field_validator("MINAT_EXIGIR_LICENCIA", mode="before")
+    @classmethod
+    def _vacio_es_sin_decir(cls, valor):
+        # "MINAT_EXIGIR_LICENCIA=" en el .env es no haber dicho nada, no un
+        # error que tumbe el arranque.
+        return None if isinstance(valor, str) and not valor.strip() else valor
 
     # De qué repositorio de GitHub baja las actualizaciones ("dueño/repo").
     # Vacío = actualizador apagado. Los paquetes van firmados con la clave de
@@ -253,9 +272,32 @@ class Settings(BaseSettings):
     # internet abierto.
     MINAT_ORIGENES_RED_LOCAL: bool = True
 
+    # Servir también a las tablets y celulares del local, por HTTPS.
+    #
+    # Apagado, MINAT solo atiende a este equipo (127.0.0.1). Encendido,
+    # además escucha en la red del local en MINAT_PUERTO_RED, cifrado con
+    # un certificado propio de esta instalación (app/core/tls_local.py) que
+    # se instala una vez en cada tablet. Por HTTP plano, la contraseña, la
+    # sesión y la llave de la caja viajarían en claro por el wifi: fuera de
+    # desarrollo, MINAT rechaza HTTP que no venga de este mismo equipo.
+    MINAT_RED_LOCAL: bool = False
+    MINAT_PUERTO_RED: int = 8443
+
     @property
     def es_desarrollo(self) -> bool:
         return self.APP_ENV.lower().startswith("dev")
+
+    @property
+    def en_produccion(self) -> bool:
+        """Si se le habla a la SUNAT de verdad (el ambiente, no los candados)."""
+        return self.SUNAT_ENV.strip().lower() == "produccion"
+
+    @property
+    def exige_licencia(self) -> bool:
+        """`MINAT_EXIGIR_LICENCIA` si se dijo; si no, solo en producción."""
+        if self.MINAT_EXIGIR_LICENCIA is None:
+            return self.en_produccion
+        return self.MINAT_EXIGIR_LICENCIA
 
     @property
     def debug_efectivo(self) -> bool:

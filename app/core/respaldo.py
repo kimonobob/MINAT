@@ -12,8 +12,8 @@ Cómo queda la carpeta de respaldo (MINAT_RESPALDO_RUTA):
     storage/xml/<ruc>/...               el espejo: cada XML, apenas se firma
     storage/cdr/<ruc>/...               cada constancia, apenas llega
     storage/certificates/...            los certificados que usa la base
-    base/minat-AAAAMMDD-HHMMSS.db.gz    una foto de la base
-    base/minat-AAAAMMDD-HHMMSS.json     su manifiesto
+    base/minat-AAAAMMDD-HHMMSS.db.gz.cifrado    una foto de la base, cifrada
+    base/minat-AAAAMMDD-HHMMSS.json             su manifiesto
 
 Restaurar es juntar la foto más nueva con el espejo: ver
 `app/core/restauracion.py`.
@@ -26,20 +26,26 @@ Tres decisiones:
   abrir. La API lee una instantánea coherente sin frenar a las cajas.
 - **El manifiesto se escribe al final.** Una foto sin manifiesto es una que
   se cortó a la mitad, y nadie la usa para restaurar.
-- **La llave maestra no viaja.** La foto lleva los secretos cifrados, como
-  están en la base; lo que los abre se guarda aparte. Un respaldo que se
-  filtra no tiene que traer con qué abrirlo.
+- **La llave maestra no viaja, y la foto va cifrada.** La base tiene
+  correos, clientes, huellas de contraseñas y la numeración: quien entra a
+  la carpeta sincronizada no tiene por qué leerla. Se cifra con una llave
+  que sale de la maestra (HKDF, no la maestra misma), así que restaurar
+  pide la llave maestra del local, que ya hacía falta para los secretos.
+  Sin llave maestra (desarrollo) la foto va sin cifrar y el manifiesto lo
+  dice. El espejo de XML y CDR no se cifra: son los comprobantes mismos,
+  que el cliente y SUNAT ya tienen, y tienen que poder leerse sin MINAT; los
+  certificados del espejo van protegidos por su propia contraseña.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import gzip
 import hashlib
 import json
 import os
-import shutil
 import sqlite3
 import tempfile
 import threading
@@ -47,6 +53,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from cryptography.fernet import Fernet
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+
+from app.core import turno
 from app.core.config import settings
 from app.core.registro import obtener
 from app.core.secretos import MARCA
@@ -57,6 +68,11 @@ registro = obtener("respaldo")
 FORMATO = 1
 FOTOS = "base"
 ESPEJO = "storage"
+
+# Cómo va cifrada la foto. Va en el manifiesto: una foto vieja, sin cifrar,
+# se sigue pudiendo restaurar.
+CIFRADO = "fernet-hkdf-sha256-v1"
+EXTENSIONES = (".db.gz.cifrado", ".db.gz")
 
 # Lo que va al espejo. Los PDF no: salen otra vez del XML cuando se piden.
 CARPETAS_DEL_ESPEJO = ("xml", "cdr")
@@ -158,6 +174,44 @@ def huella(archivo: Path) -> str:
 # --- la foto de la base ------------------------------------------------------
 
 
+def llave_de_respaldo(maestra: str | None = None) -> Fernet | None:
+    """La llave con que se cifran las fotos, derivada de la maestra.
+
+    Derivada y no la maestra misma: la maestra cifra los secretos de la base
+    y no conviene que la misma llave haga dos trabajos. None sin llave
+    maestra.
+    """
+    maestra = (settings.MINAT_LLAVE_MAESTRA if maestra is None else maestra).strip()
+    if not maestra:
+        return None
+    derivada = HKDF(
+        algorithm=hashes.SHA256(), length=32, salt=None, info=b"minat-respaldo-v1"
+    ).derive(maestra.encode("utf-8"))
+    return Fernet(base64.urlsafe_b64encode(derivada))
+
+
+# Carpetas que un cliente de sincronización saca del equipo solas.
+SINCRONIZADAS = ("onedrive", "google drive", "googledrive", "dropbox", "icloud", "box sync")
+
+
+def sale_del_equipo(carpeta: Path) -> bool:
+    """Si el respaldo sobrevive a que se dañe el disco de los datos.
+
+    Lo es una carpeta sincronizada (OneDrive, Drive...), una de red, o una en
+    otro disco. Una carpeta cualquiera del mismo disco no: se va con él.
+    """
+    ruta = carpeta.expanduser().resolve()
+    texto = str(ruta).lower()
+    if any(marca in texto for marca in SINCRONIZADAS) or texto.startswith("\\\\"):
+        return True
+    try:
+        # El mismo número de dispositivo es el mismo disco (en Windows, el
+        # mismo volumen): sirve igual en un servidor Linux con /mnt/respaldo.
+        return os.stat(ruta).st_dev != os.stat(Path.cwd()).st_dev
+    except OSError:
+        return ruta.drive.lower() != Path.cwd().resolve().drive.lower()
+
+
 def copiar_base(origen: Path, destino: Path) -> dict:
     """Copia coherente de una base SQLite, aunque esté en uso.
 
@@ -224,8 +278,9 @@ def tomar(
         carpeta = carpeta_raiz / FOTOS
         carpeta.mkdir(parents=True, exist_ok=True)
         nombre = _nombre_libre(carpeta, ahora)
-        comprimido = carpeta / f"{nombre}.db.gz"
-        _comprimir(copia, comprimido)
+        llave = llave_de_respaldo() if settings.MINAT_RESPALDO_CIFRADO else None
+        comprimido = carpeta / f"{nombre}{EXTENSIONES[0] if llave else EXTENSIONES[1]}"
+        _guardar(copia, comprimido, llave)
 
     manifiesto = {
         "formato": FORMATO,
@@ -239,6 +294,7 @@ def tomar(
             "sha256": datos["sha256"],
             "bytes": datos["bytes"],
             "sha256_comprimido": huella(comprimido),
+            "cifrado": CIFRADO if llave else None,
             "integridad": "ok",
             "revision_alembic": contenido["revision_alembic"],
             "tablas": contenido["tablas"],
@@ -271,7 +327,7 @@ def _describir(copia: Path) -> dict:
                 "AND name NOT LIKE 'sqlite_%' ORDER BY name"
             )
         ]
-        conteos = {t: conexion.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tablas}
+        conteos = {t: conexion.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0] for t in tablas}  # nosec B608 - tablas leídas de sqlite_master de la copia
         revision = None
         if "alembic_version" in tablas:
             fila = conexion.execute("SELECT version_num FROM alembic_version").fetchone()
@@ -302,7 +358,7 @@ def _describir(copia: Path) -> dict:
             if columna not in columnas:
                 continue
             for (valor,) in conexion.execute(
-                f'SELECT "{columna}" FROM "{tabla}" WHERE "{columna}" <> \'\''
+                f'SELECT "{columna}" FROM "{tabla}" WHERE "{columna}" <> \'\''  # nosec B608 - columnas de COLUMNAS_CIFRADAS
             ):
                 clave = "cifrados" if str(valor).startswith(MARCA) else "en_claro"
                 secretos[clave] += 1
@@ -362,17 +418,43 @@ def _almacen_relativo() -> str:
 def _nombre_libre(carpeta: Path, ahora: datetime) -> str:
     nombre = f"minat-{ahora:%Y%m%d-%H%M%S}"
     candidato, vuelta = nombre, 1
-    while (carpeta / f"{candidato}.json").exists() or (carpeta / f"{candidato}.db.gz").exists():
+    while (carpeta / f"{candidato}.json").exists() or any(
+        (carpeta / f"{candidato}{extension}").exists() for extension in EXTENSIONES
+    ):
         vuelta += 1
         candidato = f"{nombre}-{vuelta}"
     return candidato
 
 
-def _comprimir(origen: Path, destino: Path) -> None:
-    temporal = destino.with_name(destino.name + ".tmp")
-    with origen.open("rb") as entrada, gzip.open(temporal, "wb", compresslevel=6) as salida:
-        shutil.copyfileobj(entrada, salida)
-    os.replace(temporal, destino)
+def _guardar(origen: Path, destino: Path, llave: Fernet | None) -> None:
+    """Comprime la copia y, si hay llave, la cifra. Se escribe de una vez."""
+    datos = gzip.compress(origen.read_bytes(), compresslevel=6)
+    escribir_atomico(destino, llave.encrypt(datos) if llave else datos)
+
+
+def abrir(foto: Foto) -> bytes:
+    """Los bytes de la base de una foto: descifrada si hacía falta, descomprimida.
+
+    `ValueError` si está cifrada y no hay llave maestra o es otra.
+    """
+    from cryptography.fernet import InvalidToken
+
+    contenido = foto.archivo.read_bytes()
+    if foto.manifiesto["base"].get("cifrado"):
+        llave = llave_de_respaldo()
+        if llave is None:
+            raise ValueError(
+                "la foto está cifrada y esta instalación no tiene MINAT_LLAVE_MAESTRA: "
+                "pon la del local en el .env"
+            )
+        try:
+            contenido = llave.decrypt(contenido)
+        except InvalidToken as error:
+            raise ValueError(
+                "la foto está cifrada con otra llave maestra: pon la MINAT_LLAVE_MAESTRA "
+                "original del local en el .env"
+            ) from error
+    return gzip.decompress(contenido)
 
 
 # --- el espejo de archivos ---------------------------------------------------
@@ -555,7 +637,9 @@ async def respaldar_cada_tanto() -> None:
     await asyncio.sleep(ESPERA_INICIAL)
     while True:
         try:
-            await asyncio.to_thread(una_ronda)
+            # Una foto por hora, no una por proceso (app/core/turno.py).
+            if turno.es_mio("respaldo"):
+                await asyncio.to_thread(una_ronda)
         except Exception:  # pragma: no cover - es la red de seguridad del bucle
             registro.exception("Falló una ronda del respaldo de la base")
         await asyncio.sleep(settings.MINAT_RESPALDO_MINUTOS * 60)

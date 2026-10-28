@@ -36,6 +36,12 @@ DIAS_PLAZO_RESUMEN = 7
 DIAS_AVISO_RESUMEN = 2
 DIAS_AVISO_CERTIFICADO = 30
 
+# La factura, y la nota que la corrige, tienen tres días calendario contados
+# desde el siguiente a su emisión (R.S. 000003-2023/SUNAT). Pasado eso, lo no
+# enviado ya no tiene calidad de factura electrónica aunque el cliente la
+# tenga en la mano.
+DIAS_PLAZO_FACTURA = 3
+
 
 class Severidad(str, Enum):
     """Cuánto corre. Ordena la bandeja de trabajo."""
@@ -57,6 +63,11 @@ class Alerta:
     detalle: str
     accion: str
     referencia: str | None = None
+
+    # Para las que corren contra un plazo: cuánto falta (negativo si ya
+    # venció) y de cuántos días era. La consola dibuja con eso la barra.
+    dias_restantes: int | None = None
+    plazo_dias: int | None = None
 
     # Lo que alguien anotó sobre ella: quién se ocupa, hasta cuándo se
     # pospuso. Viaja pegada a la alerta y no dentro, porque la alerta la
@@ -94,6 +105,8 @@ class Alerta:
             "detalle": self.detalle,
             "accion": self.accion,
             "referencia": self.referencia,
+            "dias_restantes": self.dias_restantes,
+            "plazo_dias": self.plazo_dias,
             "atencion": self.atencion if con_atencion else None,
         }
 
@@ -257,6 +270,7 @@ def alertas_de(sesion: Session, negocio: Negocio, hoy: date | None = None) -> li
     jornada = hoy or fecha_emision_peru()
     encontradas: list[Alerta] = []
     encontradas += _boletas_sin_resumen(sesion, negocio, jornada)
+    encontradas += _facturas_por_vencer(sesion, negocio, jornada)
     encontradas += _rechazados(sesion, negocio, jornada)
     encontradas += _pendientes(sesion, negocio, jornada)
     encontradas += _sin_actividad(sesion, negocio, jornada)
@@ -311,9 +325,9 @@ def _boletas_sin_resumen(sesion: Session, negocio: Negocio, hoy: date) -> list[A
         restantes = (vencimiento - hoy).days
         severidad = Severidad.CRITICA if restantes <= DIAS_AVISO_RESUMEN else Severidad.ALTA
         if restantes < 0:
-            detalle = (
-                f"El plazo venció hace {abs(restantes)} día(s). "
-                "Ya es una infracción del contribuyente."
+            detalle = f"El plazo venció hace {abs(restantes)} día(s). " + _consecuencia(
+                "Ya es una infracción del contribuyente.",
+                "En producción ya sería una infracción del contribuyente.",
             )
         else:
             detalle = f"Quedan {restantes} día(s) de plazo para informarlas."
@@ -327,9 +341,81 @@ def _boletas_sin_resumen(sesion: Session, negocio: Negocio, hoy: date) -> list[A
                 detalle=detalle,
                 accion="Enviar el resumen diario de ese día.",
                 referencia=dia.isoformat(),
+                dias_restantes=restantes,
+                plazo_dias=DIAS_PLAZO_RESUMEN,
             )
         )
     return alertas
+
+
+def _facturas_por_vencer(sesion: Session, negocio: Negocio, hoy: date) -> list[Alerta]:
+    """Facturas, y notas que las corrigen, que SUNAT todavía no recibió.
+
+    La boleta tiene siete días porque va en el resumen; la factura va sola y
+    tiene tres. El aviso general de envíos pendientes no dice cuál se vence
+    primero, y con una factura esa es la pregunta que importa.
+
+    Las notas de una factura son las de serie F: las de una boleta van con B.
+    """
+    filas = sesion.execute(
+        select(ComprobanteEmitido.fecha_emision, func.count(ComprobanteEmitido.id))
+        .where(
+            ComprobanteEmitido.negocio_id == negocio.id,
+            ComprobanteEmitido.estado == EstadoComprobante.PENDIENTE.value,
+            (ComprobanteEmitido.tipo == TipoComprobante.FACTURA.value)
+            | (
+                (ComprobanteEmitido.tipo == TipoComprobante.NOTA_CREDITO.value)
+                & ComprobanteEmitido.serie.startswith("F")
+            ),
+        )
+        .group_by(ComprobanteEmitido.fecha_emision)
+    ).all()
+
+    alertas = []
+    for dia, cantidad in filas:
+        vence = dia + timedelta(days=DIAS_PLAZO_FACTURA)
+        restantes = (vence - hoy).days
+        if restantes < 0:
+            detalle = f"El plazo de SUNAT venció el {vence:%d/%m}. " + _consecuencia(
+                "Lo no enviado ya no tiene calidad de factura electrónica, "
+                "aunque el cliente la tenga.",
+                "En producción ya no tendría calidad de factura electrónica.",
+            )
+            accion = "Revisar con el contador cómo regularizarla."
+        else:
+            cuando = "hoy" if restantes == 0 else f"hasta el {vence:%d/%m}"
+            detalle = (
+                f"SUNAT tiene que recibirla {cuando}. MINAT la reintenta sola; "
+                "si sigue aquí, revisa la conexión."
+            )
+            accion = "Reintentar el envío."
+        alertas.append(
+            Alerta(
+                tipo="factura_por_vencer",
+                severidad=Severidad.CRITICA if restantes <= 1 else Severidad.ALTA,
+                negocio_ruc=negocio.ruc,
+                negocio_nombre=negocio.razon_social,
+                titulo=f"{cantidad} factura(s) o nota(s) del {dia.isoformat()} sin llegar a SUNAT",
+                detalle=detalle,
+                accion=accion,
+                referencia=dia.isoformat(),
+                dias_restantes=restantes,
+                plazo_dias=DIAS_PLAZO_FACTURA,
+            )
+        )
+    return alertas
+
+
+def _consecuencia(real: str, en_prueba: str) -> str:
+    """Lo que acarrea un plazo vencido, dicho según el ambiente.
+
+    En beta y en simulado lo emitido es de prueba: decir «infracción» a secas
+    asustaría por algo que no tiene efecto legal, y confundiría una prueba
+    con lo real.
+    """
+    if settings.SUNAT_ENV.strip().lower() == "produccion":
+        return real
+    return f"{en_prueba} Estos son de prueba ({settings.SUNAT_ENV}) y no tienen efecto legal."
 
 
 def _rechazados(sesion: Session, negocio: Negocio, hoy: date) -> list[Alerta]:

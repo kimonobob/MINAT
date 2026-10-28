@@ -8,6 +8,7 @@ import datetime
 import json
 from decimal import Decimal
 
+from app.core.config import settings
 from app.negocios.comprobantes import ComprobanteEmitido
 from app.negocios.consultas import (
     Severidad,
@@ -241,6 +242,88 @@ def test_el_plazo_vencido_se_dice_sin_rodeos(sesion, negocio):
     assert "infracción" in alerta.detalle
 
 
+def test_en_beta_el_plazo_vencido_no_se_presenta_como_real(sesion, negocio, monkeypatch):
+    monkeypatch.setattr(settings, "SUNAT_ENV", "beta")
+    guardar(sesion, negocio, 1, fecha=HOY - datetime.timedelta(days=9))
+    alerta = next(a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "resumen_sin_enviar")
+    assert "de prueba (beta)" in alerta.detalle
+    assert "Ya es una infracción" not in alerta.detalle
+
+
+def test_en_produccion_el_plazo_vencido_es_infraccion(sesion, negocio, monkeypatch):
+    monkeypatch.setattr(settings, "SUNAT_ENV", "produccion")
+    guardar(sesion, negocio, 1, fecha=HOY - datetime.timedelta(days=9))
+    alerta = next(a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "resumen_sin_enviar")
+    assert "Ya es una infracción del contribuyente." in alerta.detalle
+    assert "prueba" not in alerta.detalle
+
+
+def test_la_alerta_de_boletas_lleva_su_plazo(sesion, negocio):
+    guardar(sesion, negocio, 1, fecha=HOY - datetime.timedelta(days=5))
+    alerta = next(a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "resumen_sin_enviar")
+    assert (alerta.dias_restantes, alerta.plazo_dias) == (2, 7)
+    assert alerta.como_dict()["dias_restantes"] == 2
+
+
+# --- la factura tiene tres días (R.S. 000003-2023/SUNAT) -------------------
+
+
+def _factura_pendiente(sesion, negocio, numero, dias_atras, *, tipo="01", serie="F001"):
+    return guardar(
+        sesion,
+        negocio,
+        numero,
+        tipo=tipo,
+        serie=serie,
+        estado=EstadoComprobante.PENDIENTE.value,
+        fecha=HOY - datetime.timedelta(days=dias_atras),
+        codigo=None,
+        descripcion=None,
+    )
+
+
+def _plazos(sesion, negocio):
+    return [a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "factura_por_vencer"]
+
+
+def test_una_factura_pendiente_avisa_cuanto_le_queda(sesion, negocio):
+    _factura_pendiente(sesion, negocio, 1, dias_atras=1)
+    (alerta,) = _plazos(sesion, negocio)
+    assert (alerta.dias_restantes, alerta.plazo_dias) == (2, 3)
+    assert alerta.severidad is Severidad.ALTA
+    assert alerta.accion == "Reintentar el envío."
+
+
+def test_el_ultimo_dia_de_una_factura_es_critico(sesion, negocio):
+    _factura_pendiente(sesion, negocio, 1, dias_atras=3)
+    (alerta,) = _plazos(sesion, negocio)
+    assert alerta.dias_restantes == 0
+    assert alerta.severidad is Severidad.CRITICA
+    assert "hoy" in alerta.detalle
+
+
+def test_una_factura_fuera_de_plazo_ya_no_vale(sesion, negocio, monkeypatch):
+    monkeypatch.setattr(settings, "SUNAT_ENV", "produccion")
+    _factura_pendiente(sesion, negocio, 1, dias_atras=4)
+    (alerta,) = _plazos(sesion, negocio)
+    assert alerta.dias_restantes == -1
+    assert "ya no tiene calidad de factura electrónica" in alerta.detalle
+    assert "contador" in alerta.accion
+
+
+def test_la_nota_de_una_factura_corre_el_mismo_plazo_y_la_de_una_boleta_no(sesion, negocio):
+    _factura_pendiente(sesion, negocio, 1, dias_atras=2, tipo="07", serie="F001")
+    _factura_pendiente(sesion, negocio, 2, dias_atras=2, tipo="07", serie="B001")
+    _factura_pendiente(sesion, negocio, 3, dias_atras=2, tipo="03", serie="B001")
+    (alerta,) = _plazos(sesion, negocio)
+    assert alerta.titulo.startswith("1 factura(s) o nota(s)")
+
+
+def test_una_factura_aceptada_no_corre_plazo(sesion, negocio):
+    guardar(sesion, negocio, 1, tipo="01", serie="F001", fecha=HOY - datetime.timedelta(days=5))
+    assert not _plazos(sesion, negocio)
+
+
 def test_una_factura_rechazada_avisa_que_el_numero_se_quemo(sesion, negocio):
     guardar(
         sesion,
@@ -347,24 +430,28 @@ def test_las_alertas_dicen_que_hacer(cliente_api, sesion, negocio):
 
 
 def _sunat_responde(monkeypatch, cdr_xml: bytes):
-    """Simula a SUNAT devolviendo un CDR, sin tocar la red."""
+    """Simula a SUNAT devolviendo un CDR, sin tocar la red.
+
+    Como la SUNAT de verdad, la constancia habla del documento que llegó: su
+    serie y número, y el XML se llama "R-" + el archivo enviado. Antes
+    devolvía siempre la de B001-00000001, y desde que MINAT exige que la
+    constancia sea del comprobante (MIN-04), eso ya no pasa por buena.
+    """
     import io
     import zipfile
 
     from app.tributacion.sunat.cliente_soap import ClienteSunat, RespuestaSunat
 
-    bufer = io.BytesIO()
-    with zipfile.ZipFile(bufer, "w") as paquete:
-        paquete.writestr("R-doc.xml", cdr_xml)
-    contenido = bufer.getvalue()
+    def responde(self, nombre, datos):
+        base = nombre.removesuffix(".zip")
+        # "20123456789-03-B001-00000002" -> "B001-00000002"
+        documento = "-".join(base.split("-")[2:])
+        bufer = io.BytesIO()
+        with zipfile.ZipFile(bufer, "w") as paquete:
+            paquete.writestr(f"R-{base}.xml", cdr_xml.replace(b"B001-00000001", documento.encode()))
+        return RespuestaSunat(nombre_zip=f"R-{nombre}", contenido_zip=bufer.getvalue())
 
-    monkeypatch.setattr(
-        ClienteSunat,
-        "enviar_comprobante",
-        lambda self, nombre, datos: RespuestaSunat(
-            nombre_zip=f"R-{nombre}", contenido_zip=contenido
-        ),
-    )
+    monkeypatch.setattr(ClienteSunat, "enviar_comprobante", responde)
 
 
 def _certificar(negocio, sesion, tmp_path):

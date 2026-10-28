@@ -10,17 +10,22 @@ from app.core import red
 
 
 def test_arma_las_direcciones_del_local():
-    d = red.direcciones(8000)
+    d = red.direcciones(8000, red_local=True, puerto_red=8443)
 
     assert d["puerto"] == 8000
     assert d["este_equipo"] == "http://127.0.0.1:8000"
     # La IP de red puede o no existir según dónde corran las pruebas; lo que
-    # no puede es contradecirse consigo misma.
+    # no puede es contradecirse consigo misma. A la red se entra por HTTPS.
     if d["hay_red"]:
         assert d["ip_red"] and not d["ip_red"].startswith("127.")
-        assert d["la_red"] == f"http://{d['ip_red']}:8000"
+        assert d["la_red"] == f"https://{d['ip_red']}:8443"
     else:
         assert d["ip_red"] is None and d["la_red"] is None
+
+
+def test_sin_la_red_del_local_no_se_reparte_una_direccion_de_red():
+    """Antes se daba http://IP:puerto aunque nadie escuchara ahí."""
+    assert red.direcciones(8000, red_local=False)["la_red"] is None
 
 
 def test_la_ip_de_red_nunca_es_loopback():

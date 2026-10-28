@@ -1,8 +1,9 @@
 import contextlib
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api.routes.central import router as central_router
@@ -14,6 +15,7 @@ from app.api.routes.tributacion import router as tributacion_router
 from app.central.reportero import durante_el_servicio
 from app.core.config import settings
 from app.core.database import crear_tablas
+from app.core.red import es_este_equipo
 from app.core.registro import configurar, obtener
 from app.core.respaldo import respaldando
 from app.tributacion.reintento import reintentando_pendientes
@@ -22,7 +24,7 @@ from app.tributacion.reintento import reintentando_pendientes
 # Es donde vive el sistema de un local; nada de esto es alcanzable desde
 # internet.
 _RED_LOCAL = (
-    r"^http://("
+    r"^https?://("
     r"localhost"
     r"|127(\.\d{1,3}){3}"
     r"|10(\.\d{1,3}){3}"
@@ -55,6 +57,35 @@ def _permitir_al_local(application: FastAPI) -> None:
         allow_methods=["GET", "POST", "PUT"],
         allow_headers=["Authorization", "Content-Type"],
     )
+
+
+def _solo_https_desde_la_red(application: FastAPI) -> None:
+    """Fuera de desarrollo, HTTP plano solo para este mismo equipo.
+
+    Desde otro equipo, por HTTP, la contraseña, la cookie de sesión y la
+    llave de la caja viajarían en claro por el wifi del local. Esa puerta ya
+    no se abre (app/core/servidor.py), y esto la cierra aunque alguien la
+    abra a mano: la red del local entra por HTTPS, y un servidor público
+    detrás de su proxy (APP_PROXY) llega con el esquema que el proxy declara.
+    """
+    if settings.es_desarrollo:
+        return
+
+    @application.middleware("http")
+    async def _cerrar_http_de_la_red(peticion: Request, siguiente):
+        cliente = peticion.client.host if peticion.client else None
+        if peticion.url.scheme == "https" or es_este_equipo(cliente):
+            return await siguiente(peticion)
+        return JSONResponse(
+            status_code=403,
+            content={
+                "detail": (
+                    "Desde otro equipo, MINAT se abre por HTTPS: "
+                    f"https://<la IP de este equipo>:{settings.MINAT_PUERTO_RED}. "
+                    "Por HTTP la contraseña viajaría en claro por la red."
+                )
+            },
+        )
 
 
 registro = obtener("arranque")
@@ -97,6 +128,7 @@ def create_app() -> FastAPI:
         }
 
     _permitir_al_local(application)
+    _solo_https_desde_la_red(application)
 
     application.include_router(sesion_router, prefix="/api/v1")
     application.include_router(health_router, prefix="/api/v1")

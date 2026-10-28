@@ -35,11 +35,15 @@ if config.config_file_name is not None:
 registrar_modelos()
 target_metadata = Base.metadata
 
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
+# Quien migra desde código (app/core/migracion.py) dice QUÉ base, y se usa
+# esa. Así no hay forma de que una migración llamada para una base termine
+# corriendo sobre la de la configuración.
+_URL = config.attributes.get("url") or settings.DATABASE_URL
+config.set_main_option("sqlalchemy.url", _URL.replace("%", "%%"))
 
 
 def _es_sqlite() -> bool:
-    return settings.DATABASE_URL.startswith("sqlite")
+    return _URL.startswith("sqlite")
 
 
 def _apagar_claves_foraneas(motor) -> None:
@@ -74,7 +78,7 @@ def _apagar_claves_foraneas(motor) -> None:
 def run_migrations_offline() -> None:
     """Genera el SQL sin conectarse, para revisarlo antes de aplicarlo."""
     context.configure(
-        url=settings.DATABASE_URL,
+        url=_URL,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},

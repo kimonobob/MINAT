@@ -210,6 +210,95 @@ def leer_cdr(xml: bytes | str) -> ConstanciaRecepcion:
     )
 
 
+# --- de quién es la constancia ---------------------------------------------
+#
+# Una constancia solo vale para el documento del que habla. Anotarla en otro
+# daría por aceptado algo que SUNAT no aceptó, o con el código de otro. Nunca
+# debería pasar, pero si pasa (una respuesta cruzada, un archivo equivocado,
+# lo que dejaron unas pruebas en una carpeta real) tiene que verse, no
+# anotarse en silencio.
+
+# El XML de la constancia se llama como lo que se envió, con "R-" delante:
+# R-20123456789-01-F001-00000001.xml. Es el único sitio que dice el TIPO:
+# la referencia trae solo serie y número, y una boleta B001-1 y su nota de
+# crédito B001-1 pueden existir a la vez.
+_NOMBRE_DE_CONSTANCIA = re.compile(
+    r"^R-(?P<ruc>\d{11})-(?P<tipo>\d{2})-(?P<serie>[A-Z0-9]{4})-(?P<numero>\d{1,8})\.xml$",
+    re.IGNORECASE,
+)
+
+
+def _ruc_de(constancia: ConstanciaRecepcion) -> str:
+    """El RUC del emisor que nombra la constancia, sin prefijos de tipo."""
+    return constancia.ruc_emisor.strip().rpartition("-")[2]
+
+
+def _discrepancia_de_ruc(constancia: ConstanciaRecepcion, ruc: str) -> str | None:
+    del_cdr = _ruc_de(constancia)
+    if not del_cdr:
+        return "no dice de qué RUC es"
+    if del_cdr != ruc:
+        return f"es del RUC {del_cdr}"
+    return None
+
+
+def discrepancia_de_comprobante(
+    constancia: ConstanciaRecepcion,
+    nombre_xml: str | None,
+    *,
+    ruc: str,
+    tipo: str,
+    serie: str,
+    numero: int,
+) -> str | None:
+    """Por qué la constancia NO es de ese comprobante; None si lo es.
+
+    Se exige el RUC y la serie y el número de la referencia: una constancia
+    que no dice de qué es no se da por buena. El tipo se compara cuando el
+    nombre del XML lo trae, que en las de SUNAT es siempre. El número se
+    compara como número: SUNAT puede devolver "B001-1" por "B001-00000001".
+    """
+    motivo = _discrepancia_de_ruc(constancia, ruc)
+    if motivo:
+        return motivo
+    referencia = constancia.comprobante.strip()
+    if not referencia:
+        return "no dice de qué comprobante es"
+    de_serie, _, de_numero = referencia.rpartition("-")
+    try:
+        mismo = de_serie.upper() == serie.upper() and int(de_numero) == numero
+    except ValueError:
+        mismo = False
+    if not mismo:
+        return f"es de {referencia}"
+
+    nombre = (nombre_xml or "").replace("\\", "/").rpartition("/")[2]
+    partes = _NOMBRE_DE_CONSTANCIA.match(nombre)
+    if partes and (
+        partes["ruc"] != ruc
+        or partes["tipo"] != tipo
+        or partes["serie"].upper() != serie.upper()
+        or int(partes["numero"]) != numero
+    ):
+        return f"su archivo es {nombre}"
+    return None
+
+
+def discrepancia_de_resumen(
+    constancia: ConstanciaRecepcion, *, ruc: str, identificador: str
+) -> str | None:
+    """Por qué la constancia NO es de ese resumen diario; None si lo es."""
+    motivo = _discrepancia_de_ruc(constancia, ruc)
+    if motivo:
+        return motivo
+    referencia = constancia.comprobante.strip()
+    if not referencia:
+        return "no dice de qué resumen es"
+    if referencia.upper() != identificador.strip().upper():
+        return f"es de {referencia}"
+    return None
+
+
 __all__ = [
     "ConstanciaRecepcion",
     "ErrorDeCDR",
@@ -217,6 +306,8 @@ __all__ = [
     "Observacion",
     "TipoRespuesta",
     "clasificar",
+    "discrepancia_de_comprobante",
+    "discrepancia_de_resumen",
     "fallo_definitivo",
     "leer_cdr",
 ]

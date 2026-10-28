@@ -139,10 +139,28 @@ def test_lo_emitido_despues_de_la_foto_no_se_vuelve_a_numerar(
     assert emitir_en_la_restaurada(destino) == 5
 
 
-def test_sin_la_llave_maestra_de_antes_no_queda_lista(local, tmp_path, cliente_api, monkeypatch):
-    """La foto no lleva la llave, a propósito: sin ella no firma, y lo dice."""
+def test_una_foto_cifrada_no_se_abre_con_otra_llave_maestra(
+    local, tmp_path, cliente_api, monkeypatch
+):
+    """MIN-05: la foto va cifrada. Sin la llave del local no se abre, y lo dice."""
     from cryptography.fernet import Fernet
 
+    _emitir(cliente_api, 1)
+    _foto(tmp_path)
+    monkeypatch.setattr(settings, "MINAT_LLAVE_MAESTRA", Fernet.generate_key().decode())
+
+    with pytest.raises(ErrorDeRestauracion, match="otra llave maestra"):
+        restaurar(tmp_path / "respaldo", tmp_path / "pc-nueva")
+    assert not (tmp_path / "pc-nueva" / "data" / "minat.db").exists()
+
+
+def test_sin_cifrar_y_sin_la_llave_de_antes_no_queda_lista(
+    local, tmp_path, cliente_api, monkeypatch
+):
+    """Con la foto sin cifrar se restaura, pero sin la llave no firma, y lo dice."""
+    from cryptography.fernet import Fernet
+
+    monkeypatch.setattr(settings, "MINAT_RESPALDO_CIFRADO", False)
     _emitir(cliente_api, 1)
     _foto(tmp_path)
     monkeypatch.setattr(settings, "MINAT_LLAVE_MAESTRA", Fernet.generate_key().decode())
@@ -455,3 +473,14 @@ def test_ensayo_con_session_de_otra_base_no_toca_la_del_proyecto(ensayo):
     """La red: el ensayo de las pruebas nunca abre data/minat.db del proyecto."""
     assert isinstance(ensayo.SesionLocal(), Session)
     assert "prueba.db" in str(ensayo.SesionLocal().get_bind().url)
+
+
+def test_el_ensayo_arranca_bien_tambien_en_produccion(
+    ensayo, local, tmp_path, cliente_api, monkeypatch
+):
+    """En la PC de un local MINAT corre en producción, y ahí rechaza HTTP de
+    otro equipo. El ensayo prueba el arranque como la ventana de la misma PC."""
+    monkeypatch.setenv("APP_ENV", "production")
+    _emitir(cliente_api, 1)
+
+    assert ensayo.main([]) == 0

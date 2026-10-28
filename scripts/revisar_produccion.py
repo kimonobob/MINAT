@@ -43,6 +43,10 @@ BIEN, OJO, GRAVE = "BIEN ", " OJO ", "GRAVE"
 # Días de plazo para informar las boletas en el resumen diario.
 PLAZO_RESUMEN = 7
 
+# Días de plazo de una factura, y de la nota que la corrige, para llegar a
+# SUNAT (R.S. 000003-2023/SUNAT). Pasado eso ya no es factura electrónica.
+PLAZO_FACTURA = 3
+
 
 class Revision:
     def __init__(self) -> None:
@@ -88,7 +92,7 @@ def revisar_ambiente(r: Revision) -> None:
 
 def revisar_exposicion(r: Revision) -> None:
     """Cómo está expuesto el servicio a la red."""
-    publico = settings.APP_HOST in ("0.0.0.0", "::")
+    publico = settings.APP_HOST in ("0.0.0.0", "::")  # nosec B104 - se compara, no se escucha
     if not publico:
         r.anotar(BIEN, "Escucha en", f"{settings.APP_HOST}: solo desde esta máquina o el proxy")
     elif settings.APP_PROXY:
@@ -107,6 +111,15 @@ def revisar_exposicion(r: Revision) -> None:
             "encendido pero escuchando en local: revisa que el proxy exista",
         )
 
+    if settings.MINAT_RED_LOCAL:
+        r.anotar(
+            BIEN,
+            "Red del local",
+            f"por HTTPS en el puerto {settings.MINAT_PUERTO_RED}, con certificado propio",
+        )
+    else:
+        r.anotar(BIEN, "Red del local", "apagada: solo atiende a este equipo")
+
 
 def revisar_migraciones(r: Revision) -> None:
     """Que la base esté en la última revisión.
@@ -115,35 +128,26 @@ def revisar_migraciones(r: Revision) -> None:
     toque una columna que allá no existe — y falla emitiendo, que es el
     peor momento.
     """
-    from alembic.config import Config
-    from alembic.script import ScriptDirectory
-    from sqlalchemy import inspect
-
+    # Contra la revisión que el código declara, no contra los archivos de
+    # Alembic: la app de escritorio no los lleva y la revisión saldría
+    # "ilegible" justo donde más importa.
+    from app.core import migracion
     from app.core.database import motor
 
-    try:
-        guion = ScriptDirectory.from_config(Config("alembic.ini"))
-        ultima = guion.get_current_head()
-    except Exception as error:
-        r.anotar(OJO, "Migraciones", f"no se pudieron leer: {error}")
-        return
-
-    inspector = inspect(motor)
-    if "alembic_version" not in inspector.get_table_names():
+    ultima = migracion.REVISION_DEL_ESQUEMA
+    actual = migracion.revision_de(motor)
+    faltan = migracion.faltantes(motor)
+    if actual == ultima and not faltan:
+        r.anotar(BIEN, "Migraciones", f"al día ({actual})")
+    elif faltan:
+        r.anotar(GRAVE, "Migraciones", f"faltan en la base: {', '.join(faltan[:4])}")
+    else:
         r.anotar(
             GRAVE,
             "Migraciones",
-            "esta base nunca se migró: corre alembic upgrade head",
+            f"la base está en {actual or 'ninguna revisión'}, el código en {ultima}: "
+            "se pone al día sola al arrancar MINAT (con copia previa)",
         )
-        return
-
-    with motor.connect() as conexion:
-        actual = conexion.exec_driver_sql("select version_num from alembic_version").scalar()
-
-    if actual == ultima:
-        r.anotar(BIEN, "Migraciones", f"al día ({actual})")
-    else:
-        r.anotar(GRAVE, "Migraciones", f"la base está en {actual}, el código en {ultima}")
 
 
 def revisar_secretos(r: Revision, sesion) -> None:
@@ -199,6 +203,21 @@ def revisar_respaldo(r: Revision) -> None:
     except OSError as error:
         r.anotar(GRAVE, "Respaldo", f"configurado pero NO se puede escribir: {error}")
         return
+    if not respaldo.sale_del_equipo(carpeta):
+        r.anotar(
+            OJO,
+            "Respaldo",
+            "en el mismo disco que los datos y sin sincronizar: si el disco se daña, "
+            "se pierde con todo. Apúntalo a OneDrive, Drive o un disco de red",
+        )
+    if not (settings.MINAT_RESPALDO_CIFRADO and respaldo.llave_de_respaldo()):
+        r.anotar(OJO, "Respaldo cifrado", "la foto de la base va SIN cifrar")
+    else:
+        r.anotar(
+            BIEN,
+            "Respaldo cifrado",
+            "la foto va cifrada: guarda la llave maestra fuera de este equipo, sin ella no se abre",
+        )
     revisar_foto_de_la_base(r, carpeta)
     revisar_ensayo_de_restauracion(r)
 
@@ -286,6 +305,28 @@ def revisar_negocios(r: Revision, sesion) -> None:
             r.anotar(GRAVE, f"Clave SOL {negocio.ruc}", "falta: no podrá emitir en producción")
 
 
+def revisar_licencias(r: Revision, sesion) -> None:
+    """Si se cobra, y si cada negocio va a poder emitir mañana."""
+    from app.core import licencia
+
+    if not settings.exige_licencia:
+        if settings.en_produccion:
+            r.anotar(
+                OJO, "Licencia", "producción SIN exigir licencia (MINAT_EXIGIR_LICENCIA=false)"
+            )
+        else:
+            r.anotar(BIEN, "Licencia", f"no se exige en {settings.SUNAT_ENV}: son pruebas")
+        return
+    for negocio in sesion.scalars(select(Negocio)):
+        estado = licencia.estado_de(negocio)
+        if not estado["puede_emitir"]:
+            r.anotar(GRAVE, f"Licencia {negocio.ruc}", f"{estado['estado']}: no puede emitir")
+        elif estado["estado"] != "al_dia":
+            r.anotar(OJO, f"Licencia {negocio.ruc}", f"{estado['estado']}: renovarla ya")
+        else:
+            r.anotar(BIEN, f"Licencia {negocio.ruc}", "al día")
+
+
 def revisar_pendientes(r: Revision, sesion) -> None:
     """Lo que ya pasó y sigue sin resolverse."""
     hoy = fecha_emision_peru()
@@ -327,11 +368,37 @@ def revisar_pendientes(r: Revision, sesion) -> None:
         )
         or 0
     )
+    facturas_vencidas = (
+        sesion.scalar(
+            select(func.count(ComprobanteEmitido.id)).where(
+                ComprobanteEmitido.estado == EstadoComprobante.PENDIENTE.value,
+                ComprobanteEmitido.fecha_emision < hoy - timedelta(days=PLAZO_FACTURA),
+                (ComprobanteEmitido.tipo == TipoComprobante.FACTURA.value)
+                | (
+                    (ComprobanteEmitido.tipo == TipoComprobante.NOTA_CREDITO.value)
+                    & ComprobanteEmitido.serie.startswith("F")
+                ),
+            )
+        )
+        or 0
+    )
+    # En beta y simulado lo emitido es de prueba: un plazo vencido no es una
+    # infracción, y marcarlo GRAVE frenaría al instalador por nada.
+    real = settings.en_produccion
+    nota = "" if real else f" (son de prueba, {settings.SUNAT_ENV}: sin efecto legal)"
+    if facturas_vencidas:
+        r.anotar(
+            GRAVE if real else OJO,
+            "Facturas fuera de plazo",
+            f"{facturas_vencidas} pasaron los {PLAZO_FACTURA} días sin llegar a SUNAT{nota}",
+        )
+
     if vencidas:
         r.anotar(
-            GRAVE,
+            GRAVE if real else OJO,
             "Boletas fuera de plazo",
-            f"{vencidas} pasaron los {PLAZO_RESUMEN} días: ya es infracción",
+            f"{vencidas} pasaron los {PLAZO_RESUMEN} días"
+            + (": ya es infracción" if real else nota),
         )
     elif sin_informar:
         r.anotar(OJO, "Boletas sin informar", f"{sin_informar} de días anteriores, en plazo")
@@ -351,6 +418,7 @@ def main() -> int:
         revisar_llaves(revision)
         revisar_respaldo(revision)
         revisar_negocios(revision, sesion)
+        revisar_licencias(revision, sesion)
         revisar_pendientes(revision, sesion)
     finally:
         sesion.close()

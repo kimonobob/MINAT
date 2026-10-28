@@ -26,6 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.api.dependencias import Sesion
 from app.core import usuarios
 from app.core.config import settings
+from app.core.red import es_este_equipo
 from app.core.usuarios import ErrorDeUsuario, FaltaSegundoFactor, Permiso, Rol, Usuario
 
 router = APIRouter(prefix="/sesion", tags=["sesion"])
@@ -91,15 +92,29 @@ class Credenciales(BaseModel):
     codigo: str | None = Field(default=None, max_length=12)
 
 
-def _poner_cookie(respuesta: Response, token: str) -> None:
+def cookie_segura(peticion: Request) -> bool:
+    """Si la cookie de sesión lleva Secure (solo viaja por HTTPS).
+
+    En desarrollo no: se entra por http://127.0.0.1. Fuera de desarrollo sí,
+    con una excepción: la ventana de la app de escritorio, que entra por
+    HTTP a 127.0.0.1 y nunca sale de la máquina. Desde otro equipo solo se
+    llega por HTTPS (main.py rechaza lo demás), y detrás de un proxy
+    declarado el usuario siempre viene por HTTPS.
+    """
+    if settings.es_desarrollo:
+        return False
+    if peticion.url.scheme == "https" or settings.APP_PROXY:
+        return True
+    return not es_este_equipo(peticion.client.host if peticion.client else None)
+
+
+def _poner_cookie(respuesta: Response, token: str, peticion: Request) -> None:
     respuesta.set_cookie(
         COOKIE,
         token,
         httponly=True,
         samesite="strict",
-        # En desarrollo se entra por http://127.0.0.1 y una cookie Secure
-        # no viajaría nunca. En cualquier otro sitio va con HTTPS o no va.
-        secure=not settings.es_desarrollo,
+        secure=cookie_segura(peticion),
         max_age=usuarios.HORAS_INACTIVIDAD * 3600,
         path="/",
     )
@@ -179,7 +194,7 @@ def entrar(
         # 401 y no 422: es una credencial rechazada, no un cuerpo mal armado.
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(error)) from error
 
-    _poner_cookie(respuesta, token)
+    _poner_cookie(respuesta, token, peticion)
     return {"usuario": usuario.como_dict()}
 
 
@@ -242,7 +257,7 @@ def cambiar_contrasena(
         origen=_origen(peticion),
         agente=user_agent,
     )
-    _poner_cookie(respuesta, token)
+    _poner_cookie(respuesta, token, peticion)
     return {"cambiada": True}
 
 

@@ -34,9 +34,22 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
+    # En una PC de local, crear_tablas pudo agregar estas columnas antes que
+    # Alembic (lo hace al arrancar). Agregarlas de nuevo reventaría.
+    existentes = {c["name"] for c in sa.inspect(op.get_bind()).get_columns("negocios")}
+    nuevas = [
+        columna
+        for columna in (
+            sa.Column("interfaz", sa.String(length=40), nullable=True),
+            sa.Column("llave", sa.String(length=500), nullable=True),
+        )
+        if columna.name not in existentes
+    ]
+    if not nuevas:
+        return
     with op.batch_alter_table("negocios") as lote:
-        lote.add_column(sa.Column("interfaz", sa.String(length=40), nullable=True))
-        lote.add_column(sa.Column("llave", sa.String(length=500), nullable=True))
+        for columna in nuevas:
+            lote.add_column(columna)
 
 
 def downgrade() -> None:

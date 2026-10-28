@@ -9,9 +9,11 @@ guardar entre en producción sin que nadie lo decida.
 
 Todo sale de la configuración, no de constantes acá:
 
-    APP_HOST     127.0.0.1 en desarrollo; 0.0.0.0 detrás de un proxy
-    APP_PORT     8000
-    APP_PROXY    true si hay un proxy delante (Caddy, nginx)
+    APP_HOST          127.0.0.1 en desarrollo; 0.0.0.0 detrás de un proxy
+    APP_PORT          8000
+    APP_PROXY         true si hay un proxy delante (Caddy, nginx)
+    MINAT_RED_LOCAL   true para servir a las tablets del local, por HTTPS
+                      (MINAT_PUERTO_RED, 8443), con el certificado propio
 
 Sobre APP_PROXY, que es más importante de lo que parece: con un proxy
 delante, la dirección que ve la aplicación es la del proxy, no la de quien
@@ -24,32 +26,20 @@ está expuesta directamente, cualquiera puede mandar esa cabecera y escribir
 en tu registro la dirección que se le antoje.
 """
 
-import socket
 import sys
 
 import uvicorn
 
+from app.core import servidor
 from app.core.config import settings
-
-
-def puerto_ocupado(host: str, puerto: int) -> bool:
-    """Detecta si ya hay algo sirviendo en el puerto.
-
-    Windows permite que varios procesos escuchen el mismo puerto, así que un
-    bind de prueba no basta: hay que intentar conectarse. Sin esta guarda, un
-    servidor viejo puede seguir respondiendo con código antiguo y dar la
-    impresión de que los cambios "no se aplican".
-    """
-    destino = "127.0.0.1" if host in ("0.0.0.0", "::") else host
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as prueba:
-        prueba.settimeout(1)
-        return prueba.connect_ex((destino, puerto)) == 0
 
 
 def main() -> None:
     host, puerto = settings.APP_HOST, settings.APP_PORT
 
-    if puerto_ocupado(host, puerto):
+    # Sin esta guarda, un servidor viejo puede seguir respondiendo con código
+    # antiguo y dar la impresión de que los cambios "no se aplican".
+    if servidor.ocupado(puerto, host):
         print(
             f"ERROR: ya hay un proceso sirviendo en el puerto {puerto}\n"
             "Ciérralo antes de arrancar, o estarás probando código viejo.\n"
@@ -59,13 +49,55 @@ def main() -> None:
         )
         raise SystemExit(1)
 
-    if not settings.es_desarrollo and host in ("0.0.0.0", "::") and not settings.APP_PROXY:
+    if not settings.es_desarrollo and host in ("0.0.0.0", "::") and not settings.APP_PROXY:  # nosec B104 - se compara para negarse
+        # Antes era un aviso y arrancaba igual. HTTP en toda la red deja las
+        # contraseñas y las llaves de los negocios en claro por el wifi.
         print(
-            "AVISO: escuchando en toda la red sin proxy declarado.\n"
-            "       Sin HTTPS delante, las llaves de los negocios viajan en claro.\n"
-            "       Pon un proxy (Caddy o nginx) y APP_PROXY=true.",
+            "ERROR: HTTP en toda la red, sin proxy declarado.\n"
+            "       Para las tablets del local: APP_HOST=127.0.0.1 y MINAT_RED_LOCAL=true\n"
+            "       (HTTPS con el certificado propio). Para un servidor: un proxy\n"
+            "       (Caddy o nginx) y APP_PROXY=true.",
             file=sys.stderr,
         )
+        raise SystemExit(1)
+
+    # La base al esquema del código antes de atender a nadie: con copia
+    # previa, y si algo falla queda como estaba y no se arranca.
+    from app.core.migracion import ErrorDeMigracion, preparar_base
+
+    try:
+        resultado = preparar_base()
+    except ErrorDeMigracion as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        raise SystemExit(1) from error
+    if resultado.como not in ("nada", "nueva"):
+        print(f"Base actualizada a {resultado.despues}. Copia previa: {resultado.copia}")
+
+    opciones = {
+        # Con proxy delante, la IP real llega en X-Forwarded-For. Sin esto el
+        # registro de accesos anotaría siempre la del proxy.
+        "proxy_headers": settings.APP_PROXY,
+        "forwarded_allow_ips": "*" if settings.APP_PROXY else None,
+        "access_log": settings.es_desarrollo,
+    }
+
+    if settings.MINAT_RED_LOCAL:
+        try:
+            puertas = servidor.puertas(
+                host=host,
+                puerto=puerto,
+                red_local=True,
+                puerto_red=settings.MINAT_PUERTO_RED,
+            )
+        except servidor.PuertoOcupado as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            raise SystemExit(1) from error
+        from app.main import app
+
+        # Dos puertas no se recargan en caliente: con la red del local
+        # encendida, el servicio corre como en producción.
+        servidor.servir(app, puertas, **opciones)
+        return
 
     uvicorn.run(
         "app.main:app",
@@ -74,11 +106,7 @@ def main() -> None:
         # Recargar en caliente solo en desarrollo. En un servicio que firma
         # comprobantes, un cambio a medio guardar no debe entrar solo.
         reload=settings.es_desarrollo,
-        # Con proxy delante, la IP real llega en X-Forwarded-For. Sin esto el
-        # registro de accesos anotaría siempre la del proxy.
-        proxy_headers=settings.APP_PROXY,
-        forwarded_allow_ips="*" if settings.APP_PROXY else None,
-        access_log=settings.es_desarrollo,
+        **opciones,
     )
 
 

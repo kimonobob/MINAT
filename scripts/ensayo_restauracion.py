@@ -475,7 +475,10 @@ def revisar_aqui(salida: Path) -> int:
 
     from app.main import app
 
-    cliente = TestClient(app)
+    # Como la ventana de la misma PC (127.0.0.1): fuera de desarrollo, MINAT
+    # rechaza HTTP que venga de otro equipo, y el ensayo prueba el arranque,
+    # no la red.
+    cliente = TestClient(app, client=("127.0.0.1", 50000))
     raiz = cliente.get("/")
     salud = cliente.get("/api/v1/health")
     sesion = SesionLocal()

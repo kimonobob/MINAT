@@ -8,8 +8,9 @@ sabe ni le importa, igual que con Spotify o Discord.
 Cómo encaja sin reescribir nada:
 
 - El servidor de siempre (uvicorn + la consola web) corre en un HILO de
-  fondo, escuchando solo en 127.0.0.1. Nadie de la red lo alcanza; es el
-  motor de esta única ventana.
+  fondo, escuchando en 127.0.0.1. Con MINAT_RED_LOCAL además atiende a las
+  tablets del local, pero solo por HTTPS (app/core/servidor.py): nunca HTTP
+  hacia la red.
 - La ventana la dibuja el sistema con pywebview, apuntando a ese servidor
   local. En Windows usa el motor de Edge (WebView2), que ya viene en
   Windows 10 y 11.
@@ -134,6 +135,14 @@ def _configurar_entorno(datos: Path) -> None:
       copia a `MINAT-datos/interfaz` (persistente, para que el actualizador
       escriba ahí) y se apunta `MINAT_POS_RUTA` a esa carpeta. Si ya había
       una ruta válida configurada, se respeta.
+    - **Red del local**: con el sistema del local (el POS del restaurante,
+      que se usa desde tablets) y sin que nadie haya decidido otra cosa,
+      `MINAT_RED_LOCAL=true`: las tablets entran, siempre por HTTPS.
+    - **Modo producción**: la app de escritorio es lo que se instala en un
+      local, no un banco de pruebas. Sin decir otra cosa va con
+      `APP_ENV=production`: sin depuración, sin el mapa de la API en /docs,
+      y sin HTTP desde otros equipos. El ambiente de SUNAT es aparte
+      (`SUNAT_ENV`) y no se toca.
 
     Todo se escribe en `MINAT-datos/.env` para que persista, y se pone
     también en el entorno para que este mismo arranque ya lo use.
@@ -148,6 +157,10 @@ def _configurar_entorno(datos: Path) -> None:
         cambios["MINAT_LLAVE_MAESTRA"] = Fernet.generate_key().decode("ascii")
         anotar("Llave maestra generada para esta instalación")
 
+    if not os.environ.get("APP_ENV") and not valores.get("APP_ENV"):
+        cambios["APP_ENV"] = "production"
+        anotar("Modo producción fijado para esta instalación")
+
     pos = os.environ.get("MINAT_POS_RUTA") or valores.get("MINAT_POS_RUTA")
     if not (pos and Path(pos).is_dir()):
         interfaz = datos / "interfaz"
@@ -157,6 +170,15 @@ def _configurar_entorno(datos: Path) -> None:
             anotar("Interfaz del local copiada a MINAT-datos/interfaz")
         if interfaz.is_dir():
             cambios["MINAT_POS_RUTA"] = str(interfaz)
+
+    # El sistema del local es el del restaurante: el mozo pide desde la
+    # tablet. Si nadie decidió otra cosa, la red del local se abre, siempre
+    # por HTTPS; sin esto, al actualizar las tablets se quedaban afuera.
+    con_pos = bool(cambios.get("MINAT_POS_RUTA")) or bool(pos and Path(pos).is_dir())
+    sin_decidir = not os.environ.get("MINAT_RED_LOCAL") and "MINAT_RED_LOCAL" not in valores
+    if con_pos and sin_decidir:
+        cambios["MINAT_RED_LOCAL"] = "true"
+        anotar("Red del local por HTTPS: el sistema del local usa tablets")
 
     if not cambios:
         return
@@ -228,32 +250,51 @@ def _primer_ingreso(datos: Path) -> None:
     primera cuenta. El maestro se genera con `scripts.generar_activacion` y
     desde ahí se crean las cuentas -limitadas- de cada negocio.
     """
-    from app.core.database import crear_tablas
+    from app.core.migracion import preparar_base
 
-    crear_tablas()
+    # Antes era solo crear_tablas: la base quedaba anotada en una revisión
+    # vieja para siempre. Ahora se pone al día con copia previa, y si algo
+    # falla queda como estaba (app/core/migracion.py).
+    resultado = preparar_base()
+    if resultado.como != "nada":
+        anotar(
+            f"Base {resultado.como}: {resultado.antes or 'sin revisión'} -> {resultado.despues}"
+            + (f" (copia previa en {resultado.copia})" if resultado.copia else "")
+        )
     anotar("Base lista. A la espera de activación si no hay cuentas.")
 
 
 # --- el servidor, en un hilo de fondo -------------------------------------
 
 
-def _levantar_servidor(puerto: int) -> None:
-    import uvicorn
+def _puertas(puerto: int):
+    """Dónde escucha: este equipo siempre, y la red del local si se pidió.
 
+    Antes escuchaba en 0.0.0.0 por HTTP con la idea de que «lo protege el
+    login». El login no protege lo que viaja: en el mismo wifi, la
+    contraseña, la sesión y la llave de la caja se leían en claro. Ahora la
+    red del local se atiende solo por HTTPS, con el certificado propio de
+    esta instalación, y solo si `MINAT_RED_LOCAL` está encendido.
+    """
+    from app.core import servidor
+    from app.core.config import settings
+
+    puerto_red = _puerto_libre(settings.MINAT_PUERTO_RED) if settings.MINAT_RED_LOCAL else 0
+    return servidor.puertas(
+        host="127.0.0.1",
+        puerto=puerto,
+        red_local=settings.MINAT_RED_LOCAL,
+        puerto_red=puerto_red,
+    )
+
+
+def _levantar_servidor(puertas) -> None:
+    from app.core import servidor
     from app.main import app
 
-    # host 0.0.0.0: escucha en TODAS las redes del equipo, no solo en sí
-    # mismo. Es lo que convierte a MINAT en el centro del local — las
-    # tablets del mozo, la pantalla de cocina y la caja lo alcanzan por
-    # wifi. La ventana de esta máquina sigue entrando por 127.0.0.1.
-    #
-    # Lo protege el login: cualquiera en el mismo wifi llega a la puerta,
-    # nadie entra sin cuenta. La red del local es la frontera de confianza,
-    # igual que en cualquier POS. Para dejarlo solo-local, `MINAT_SOLO_LOCAL`.
-    host = "127.0.0.1" if os.environ.get("MINAT_SOLO_LOCAL") else "0.0.0.0"
     # log_level alto: los accesos ya no van a una consola, y no tiene sentido
     # llenar el archivo con una línea por cada petición de la propia ventana.
-    uvicorn.run(app, host=host, port=puerto, log_level="error")
+    servidor.servir(app, puertas, log_level="error")
 
 
 def _esperar_al_servidor(puerto: int, segundos: float = 25) -> bool:
@@ -266,7 +307,7 @@ def _esperar_al_servidor(puerto: int, segundos: float = 25) -> bool:
     limite = time.time() + segundos
     while time.time() < limite:
         try:
-            with urllib.request.urlopen(url, timeout=1) as r:
+            with urllib.request.urlopen(url, timeout=1) as r:  # nosec B310 - url fija a 127.0.0.1
                 if r.status == 200:
                     return True
         except Exception:
@@ -274,8 +315,8 @@ def _esperar_al_servidor(puerto: int, segundos: float = 25) -> bool:
     return False
 
 
-def _dejar_como_conectar(datos: Path, puerto: int) -> None:
-    """Escribe la dirección para conectar las tablets y celulares del local.
+def _dejar_como_conectar(datos: Path, puertas) -> None:
+    """Escribe cómo conectar las tablets y celulares del local.
 
     La IP la asigna el router y cambia; tenerla escrita al lado del programa
     evita andar buscándola en la configuración de Windows cada vez que se
@@ -283,28 +324,73 @@ def _dejar_como_conectar(datos: Path, puerto: int) -> None:
     """
     from app.core.red import direcciones
 
-    d = direcciones(puerto)
-    if d["hay_red"]:
-        texto = (
-            "CONECTAR OTROS EQUIPOS DEL LOCAL\n"
-            "================================\n\n"
-            "Con el mismo wifi, abre en la tablet o el celular:\n\n"
-            f"  Caja:     {d['la_red']}/caja/\n"
-            f"  Consola:  {d['la_red']}/consola/\n\n"
-            "No hace falta internet: basta la misma red. Internet solo se\n"
-            "usa cuando MINAT envía un comprobante a SUNAT.\n\n"
-            "Si desde otro equipo «no se puede conectar», casi siempre es el\n"
-            "Firewall de Windows: la primera vez pregunta si permites MINAT\n"
-            "en redes privadas — hay que decir que sí.\n"
-        )
+    segura = next((p for p in puertas if p.segura), None)
+    d = direcciones(
+        puertas[0].puerto,
+        red_local=segura is not None,
+        puerto_red=segura.puerto if segura else None,
+    )
+    if segura is None:
+        lineas = [
+            "MINAT ATIENDE SOLO A ESTE EQUIPO",
+            "================================",
+            "",
+            "Para usarlo también desde tablets y celulares del local, pon",
+            "MINAT_RED_LOCAL=true en MINAT-datos/.env y vuelve a abrir MINAT.",
+            "Las tablets entrarán por HTTPS, cifrado: nunca en claro por el wifi.",
+        ]
+    elif d["hay_red"]:
+        lineas = [
+            "CONECTAR OTROS EQUIPOS DEL LOCAL",
+            "================================",
+            "",
+            "Con el mismo wifi, abre en la tablet o el celular:",
+            "",
+            f"  Caja:     {d['la_red']}/caja/",
+            f"  Consola:  {d['la_red']}/consola/",
+            "",
+            "LA PRIMERA VEZ EN CADA TABLET hay que instalar el certificado de",
+            "este equipo, para que la conexión sea privada y el navegador no avise:",
+            "",
+            f"  1. Abre {d['la_red']}/api/v1/red/confianza.crt",
+            "     (el navegador avisa una sola vez: Avanzado > Continuar).",
+            "  2. Instálalo como certificado de autoridad (CA):",
+            "     Android: Ajustes > Seguridad > Cifrado y credenciales >",
+            "              Instalar un certificado > Certificado de CA.",
+            "     iPhone/iPad: instala el perfil descargado y luego",
+            "              Ajustes > General > Información > Confianza de certificados.",
+            "  3. Comprueba que la huella SHA-256 sea:",
+            f"     {_huella_de_la_autoridad()}",
+            "",
+            "No hace falta internet: basta la misma red. Internet solo se",
+            "usa cuando MINAT envía un comprobante a SUNAT.",
+            "",
+            "Si desde otro equipo «no se puede conectar», casi siempre es el",
+            "Firewall de Windows: la primera vez pregunta si permites MINAT",
+            "en redes privadas. Hay que decir que sí.",
+        ]
     else:
-        texto = (
-            "Este equipo no está en ninguna red local ahora mismo.\n"
-            "Conéctalo al wifi del local y vuelve a abrir MINAT para que\n"
-            "las tablets y celulares puedan usarlo.\n"
-        )
-    (datos / "COMO-CONECTAR.txt").write_text(texto, encoding="utf-8")
-    anotar(f"Red local: {d['la_red'] or 'sin red'}")
+        lineas = [
+            "Este equipo no está en ninguna red local ahora mismo.",
+            "Conéctalo al wifi del local y vuelve a abrir MINAT para que",
+            "las tablets y celulares puedan usarlo.",
+        ]
+    (datos / "COMO-CONECTAR.txt").write_text("\n".join(lineas) + "\n", encoding="utf-8")
+    anotar(f"Red local: {d['la_red'] or 'solo este equipo'}")
+
+
+def _huella_de_la_autoridad() -> str:
+    """La huella del certificado de autoridad, para compararla en la tablet."""
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes
+
+    from app.core import tls_local
+
+    pem = tls_local.certificado_de_la_autoridad()
+    if pem is None:
+        return "(todavía no se creó)"
+    huella = x509.load_pem_x509_certificate(pem).fingerprint(hashes.SHA256()).hex().upper()
+    return ":".join(huella[i : i + 2] for i in range(0, len(huella), 2))
 
 
 def _ruta_icono() -> str | None:
@@ -340,9 +426,20 @@ def main() -> int:
 
     puerto = _puerto_libre()
     anotar(f"Puerto elegido: {puerto}")
-    _dejar_como_conectar(datos, puerto)
+    try:
+        puertas = _puertas(puerto)
+    except Exception as error:
+        # Sin la puerta de la red, MINAT igual sirve a este equipo: mejor la
+        # caja de esta PC andando que todo caído por una tablet.
+        anotar(f"No se pudo abrir la red del local: {error}")
+        from app.core.servidor import Puerta
 
-    hilo = threading.Thread(target=_levantar_servidor, args=(puerto,), daemon=True)
+        puertas = [Puerta("127.0.0.1", puerto)]
+    for puerta in puertas:
+        anotar(f"Escuchando en {puerta.direccion}")
+    _dejar_como_conectar(datos, puertas)
+
+    hilo = threading.Thread(target=_levantar_servidor, args=(puertas,), daemon=True)
     hilo.start()
 
     if not _esperar_al_servidor(puerto):
@@ -358,7 +455,7 @@ def main() -> int:
         height=ALTO_VENTANA,
         min_size=(940, 600),
         # El fondo de la marca mientras carga, para que no parpadee en blanco.
-        background_color="#EFF4F1",
+        background_color="#E5E7EB",
     )
     anotar("Ventana abierta")
 

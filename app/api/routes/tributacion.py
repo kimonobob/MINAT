@@ -25,6 +25,7 @@ from app.negocios.resumenes import (
     anotar_ticket,
     cerrar_resumen,
     registrar_envio,
+    resumen_del_ticket,
 )
 from app.tributacion import reintento
 from app.tributacion.almacen import guardar_cdr
@@ -48,13 +49,14 @@ from app.tributacion.emision import (
     turno,
     ya_emitida,
 )
-from app.tributacion.sunat.cdr import leer_cdr
+from app.tributacion.sunat.cdr import ErrorDeCDR, discrepancia_de_resumen, leer_cdr
 from app.tributacion.sunat.cliente_soap import (
     ErrorDeEnvio,
     RechazoSunat,
     cliente_para,
 )
 from app.tributacion.sunat.empaquetado import (
+    ErrorDeEmpaquetado,
     empaquetar,
     extraer_xml,
     nombre_zip,
@@ -340,7 +342,18 @@ def consultar_ticket(ticket: str, negocio: NegocioActual, sesion: Sesion) -> dic
 
     Aquí se cierra el ciclo del resumen diario: si SUNAT lo aceptó, las
     boletas quedan informadas; si lo rechazó, vuelven a la bandeja.
+
+    Solo se consulta un ticket de un resumen que este negocio envió, y la
+    constancia tiene que nombrar ese resumen y este RUC. Si no, no se toca
+    nada: dar por informadas unas boletas con la constancia de otro resumen
+    es justo lo que la bandeja existe para evitar.
     """
+    enviado = resumen_del_ticket(sesion, negocio, ticket)
+    if enviado is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"El ticket {ticket} no es de un resumen que haya enviado este negocio.",
+        )
     credenciales, url = conexion(negocio)
     try:
         respuesta = cliente_para(credenciales, url).consultar_ticket(ticket)
@@ -355,12 +368,31 @@ def consultar_ticket(ticket: str, negocio: NegocioActual, sesion: Sesion) -> dic
     if not respuesta.listo:
         return {"ticket": ticket, "estado": "en_proceso", "listo": False}
 
-    nombre_cdr, cdr = extraer_xml(respuesta.contenido_zip)
+    try:
+        nombre_cdr, cdr = extraer_xml(respuesta.contenido_zip)
+        constancia = leer_cdr(cdr)
+    except (ErrorDeEmpaquetado, ErrorDeCDR) as error:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"SUNAT devolvió una constancia que no se puede leer ({error}). "
+            "Las boletas siguen esperando: vuelve a consultar el ticket.",
+        ) from error
+    motivo = discrepancia_de_resumen(
+        constancia, ruc=negocio.ruc, identificador=enviado.identificador
+    )
+    if motivo:
+        registro.error("La constancia del ticket %s %s", ticket, motivo)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=(
+                f"La constancia que devolvió SUNAT no es del resumen {enviado.identificador}: "
+                f"{motivo}. Las boletas siguen esperando: vuelve a consultar el ticket."
+            ),
+        )
     destino = guardar_cdr(f"R-{ticket}.zip", respuesta.contenido_zip, negocio)
-    constancia = leer_cdr(cdr)
 
     if constancia.aceptado:
-        afectadas = confirmar_resumen(sesion, negocio, ticket, constancia.comprobante or ticket)
+        afectadas = confirmar_resumen(sesion, negocio, ticket, enviado.identificador)
     else:
         afectadas = liberar_ticket(sesion, negocio, ticket)
     cerrar_resumen(

@@ -86,7 +86,7 @@ def main() -> None:
     print()
 
     manejador = functools.partial(SimpleHTTPRequestHandler, directory=str(carpeta))
-    servidor = ThreadingHTTPServer(("0.0.0.0", args.puerto), manejador)
+    servidor = ThreadingHTTPServer(("0.0.0.0", args.puerto), manejador)  # nosec B104 - desarrollo; paquetes firmados
     try:
         servidor.serve_forever()
     except KeyboardInterrupt:

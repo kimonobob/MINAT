@@ -106,3 +106,46 @@ def test_vencida_con_exigencia_no_emite(sesion, negocio, monkeypatch):
     with pytest.raises(HTTPException) as exc:
         emision._revisar_licencia(negocio)
     assert exc.value.status_code == 402
+
+
+# --- sin decir nada, la producción exige licencia --------------------------
+
+
+def test_sin_decir_nada_la_beta_no_exige_licencia(monkeypatch):
+    monkeypatch.setattr(settings, "MINAT_EXIGIR_LICENCIA", None)
+    monkeypatch.setattr(settings, "SUNAT_ENV", "beta")
+    assert settings.exige_licencia is False
+
+
+def test_sin_decir_nada_la_produccion_exige_licencia(monkeypatch):
+    """Antes estaba apagada siempre: un local en producción emitía sin pagar."""
+    monkeypatch.setattr(settings, "MINAT_EXIGIR_LICENCIA", None)
+    monkeypatch.setattr(settings, "SUNAT_ENV", "produccion")
+    assert settings.exige_licencia is True
+
+
+def test_en_produccion_se_puede_apagar_a_proposito(monkeypatch):
+    monkeypatch.setattr(settings, "MINAT_EXIGIR_LICENCIA", False)
+    monkeypatch.setattr(settings, "SUNAT_ENV", "produccion")
+    assert settings.exige_licencia is False
+
+
+def test_en_produccion_sin_licencia_no_emite_sin_configurar_nada(sesion, negocio, monkeypatch):
+    from fastapi import HTTPException
+
+    from app.tributacion import emision
+
+    monkeypatch.setattr(settings, "MINAT_EXIGIR_LICENCIA", None)
+    monkeypatch.setattr(settings, "SUNAT_ENV", "produccion")
+    negocio.licencia_hasta = None
+    with pytest.raises(HTTPException) as exc:
+        emision._revisar_licencia(negocio)
+    assert exc.value.status_code == 402
+
+
+def test_la_linea_vacia_en_el_env_es_no_haber_dicho_nada(monkeypatch):
+    """Antes de este arreglo, «MINAT_EXIGIR_LICENCIA=» tumbaba el arranque."""
+    from app.core.config import Settings
+
+    monkeypatch.setenv("MINAT_EXIGIR_LICENCIA", "")
+    assert Settings().MINAT_EXIGIR_LICENCIA is None

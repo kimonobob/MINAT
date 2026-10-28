@@ -5,6 +5,8 @@ un "betta" mal escrito emitía comprobantes reales. Ahora hay tres ambientes
 y producción pide un segundo candado puesto a propósito.
 """
 
+import datetime
+
 import httpx
 import pytest
 from sqlalchemy import select
@@ -114,18 +116,42 @@ def test_produccion_sin_el_segundo_candado_no_emite(
     assert _filas(sesion) == []
 
 
-def test_produccion_con_los_dos_candados_usa_la_clave_sol_y_su_direccion(
-    cliente_api, sesion, negocio, certificado, monkeypatch
-):
+def _produccion_lista(monkeypatch, negocio, sesion, tmp_path, *, respaldo: bool = True):
+    """Todo lo que producción pide: los candados, la clave SOL, licencia y respaldo."""
     monkeypatch.setattr(settings, "SUNAT_ENV", "produccion")
     monkeypatch.setattr(settings, "SUNAT_ALLOW_PRODUCTION", True)
     monkeypatch.setattr(settings, "SUNAT_PRODUCCION_URL", "https://sunat.example/billService")
+    monkeypatch.setattr(
+        settings, "MINAT_RESPALDO_RUTA", str(tmp_path / "respaldo") if respaldo else ""
+    )
     negocio.sunat_usuario, negocio.sunat_password = "CHIFA01", "clave-sol"
+    negocio.licencia_hasta = datetime.date.today() + datetime.timedelta(days=30)
     sesion.commit()
+
+
+def test_produccion_con_los_dos_candados_usa_la_clave_sol_y_su_direccion(
+    cliente_api, sesion, negocio, certificado, monkeypatch, tmp_path
+):
+    _produccion_lista(monkeypatch, negocio, sesion, tmp_path)
     destinos = _a_donde_va(monkeypatch)
 
     assert cliente_api.post(ENVIAR, json=solicitud_boleta()).status_code == 200
     assert destinos == [("https://sunat.example/billService", f"{negocio.ruc}CHIFA01", "clave-sol")]
+
+
+def test_produccion_sin_respaldo_no_gasta_un_numero(
+    cliente_api, sesion, negocio, certificado, monkeypatch, tmp_path
+):
+    """MIN-02: antes MINAT avisaba y seguía emitiendo sin respaldo."""
+    _produccion_lista(monkeypatch, negocio, sesion, tmp_path, respaldo=False)
+    destinos = _a_donde_va(monkeypatch)
+
+    r = cliente_api.post(ENVIAR, json=solicitud_boleta())
+
+    assert r.status_code == 503
+    assert "MINAT_RESPALDO_RUTA" in r.json()["detail"]
+    assert destinos == []
+    assert _filas(sesion) == [], "no se gastó ningún número"
 
 
 # --- beta: la dirección y el usuario salen de la configuración -------------

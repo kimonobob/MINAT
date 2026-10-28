@@ -25,6 +25,7 @@ import contextlib
 import httpx
 
 from app.central.parte import armar_parte
+from app.core import turno
 from app.core.config import settings
 from app.core.database import SesionLocal
 from app.core.registro import obtener
@@ -85,7 +86,9 @@ async def reportar_cada_tanto() -> None:
     espera = max(1, settings.MINAT_CENTRAL_MINUTOS) * 60
     async with httpx.AsyncClient(timeout=TIEMPO_LIMITE) as cliente:
         while True:
-            await enviar_parte(cliente)
+            # Un parte por instalación, no uno por proceso (app/core/turno.py).
+            if turno.es_mio("reportero"):
+                await enviar_parte(cliente)
             await asyncio.sleep(espera)
 
 

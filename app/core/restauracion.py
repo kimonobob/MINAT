@@ -24,7 +24,6 @@ es lo que usa el ensayo para comparar la restaurada con la original.
 
 from __future__ import annotations
 
-import gzip
 import json
 import shutil
 import sqlite3
@@ -348,8 +347,10 @@ def _abrir_foto(foto: respaldo.Foto, destino: Path) -> None:
             "Elige otra con --foto."
         )
     try:
-        with gzip.open(foto.archivo, "rb") as entrada, destino.open("wb") as salida:
-            shutil.copyfileobj(entrada, salida)
+        destino.write_bytes(respaldo.abrir(foto))
+    except ValueError as error:
+        # La llave maestra que falta o no es: eso lo arregla una persona.
+        raise ErrorDeRestauracion(f"La foto {foto.nombre}: {error}.") from error
     except (OSError, EOFError) as error:
         raise ErrorDeRestauracion(
             f"La foto {foto.nombre} no se puede descomprimir: {error}"

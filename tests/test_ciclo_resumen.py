@@ -10,6 +10,9 @@ import datetime
 import io
 import zipfile
 
+from sqlalchemy import select
+
+from app.negocios.comprobantes import ComprobanteEmitido
 from app.negocios.consultas import alertas_de
 from app.tributacion.sunat.cliente_soap import (
     ClienteSunat,
@@ -253,9 +256,57 @@ def test_un_negocio_no_cierra_el_ticket_de_otro(
     )
     _sunat_responde_el_ticket(monkeypatch, "0", identificador)
     cliente_api.headers.update({"Authorization": f"Bearer {otro.llave}"})
-    cuerpo = cliente_api.get(f"/api/v1/tributacion/ticket/{TICKET}").json()
+    r = cliente_api.get(f"/api/v1/tributacion/ticket/{TICKET}")
 
-    assert cuerpo["boletas_afectadas"] == 0, "no puede cerrar boletas ajenas"
+    assert r.status_code == 404, "el ticket de otro negocio ni se consulta"
+    sesion.expire_all()
+    (boleta,) = sesion.scalars(select(ComprobanteEmitido)).all()
+    assert boleta.resumen_diario is None, "no puede cerrar boletas ajenas"
+
+
+def test_una_constancia_de_otro_resumen_no_cierra_nada(
+    cliente_api, negocio, sesion, tmp_path, monkeypatch
+):
+    _certificar(negocio, sesion, tmp_path)
+    _sunat_recibe_el_resumen(monkeypatch)
+    guardar(sesion, negocio, 1, fecha=AYER)
+    cliente_api.post("/api/v1/tributacion/resumen", json=cuerpo_resumen(negocio, [1]))
+
+    _sunat_responde_el_ticket(monkeypatch, "0", "RC-20260101-9")
+    r = cliente_api.get(f"/api/v1/tributacion/ticket/{TICKET}")
+
+    assert r.status_code == 502
+    assert "RC-20260101-9" in r.json()["detail"]
+    detalle = cliente_api.get(f"{BASE}/comprobantes/B001-1").json()
+    assert detalle["resumen_diario"] is None
+    assert detalle["resumen_ticket"] == TICKET, "sigue esperando su constancia"
+
+
+def test_una_constancia_de_otro_ruc_no_cierra_nada(
+    cliente_api, negocio, sesion, tmp_path, monkeypatch
+):
+    _certificar(negocio, sesion, tmp_path)
+    _sunat_recibe_el_resumen(monkeypatch)
+    guardar(sesion, negocio, 1, fecha=AYER)
+    identificador = cliente_api.post(
+        "/api/v1/tributacion/resumen", json=cuerpo_resumen(negocio, [1])
+    ).json()["resumen"]
+
+    contenido = _zip(
+        cdr_de_resumen("0", identificador, "aceptado").replace(b"20123456789", b"20987654321")
+    )
+    monkeypatch.setattr(
+        ClienteSunat,
+        "consultar_ticket",
+        lambda self, ticket: RespuestaTicket(
+            estado=EstadoTicket.PROCESADO, contenido_zip=contenido
+        ),
+    )
+    r = cliente_api.get(f"/api/v1/tributacion/ticket/{TICKET}")
+
+    assert r.status_code == 502
+    assert "20987654321" in r.json()["detail"]
+    assert cliente_api.get(f"{BASE}/comprobantes/B001-1").json()["resumen_diario"] is None
 
 
 # --- el correlativo lo pone MINAT ------------------------------------------

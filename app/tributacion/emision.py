@@ -59,7 +59,13 @@ from app.tributacion.domain.solicitud import SolicitudComprobante, SolicitudNota
 from app.tributacion.domain.tiempo import fecha_emision_peru
 from app.tributacion.services.document_validator import DocumentValidator
 from app.tributacion.services.tax_calculator import TaxCalculator
-from app.tributacion.sunat.cdr import ErrorDeCDR, clasificar, fallo_definitivo, leer_cdr
+from app.tributacion.sunat.cdr import (
+    ErrorDeCDR,
+    clasificar,
+    discrepancia_de_comprobante,
+    fallo_definitivo,
+    leer_cdr,
+)
 from app.tributacion.sunat.cliente_soap import (
     URL_BETA,
     URL_PRODUCCION,
@@ -242,10 +248,11 @@ def _revisar_licencia(negocio: Negocio) -> None:
     que el negocio nunca pierde acceso a sus propios registros -eso sería un
     problema legal-, solo deja de operar hasta ponerse al día.
 
-    Apagado mientras `MINAT_EXIGIR_LICENCIA` esté en falso (beta): ahí no se
-    revisa nada y todo emite como siempre.
+    Se exige en producción salvo que `MINAT_EXIGIR_LICENCIA` diga otra cosa
+    (ver `settings.exige_licencia`). En beta no se revisa nada y todo emite
+    como siempre.
     """
-    if not settings.MINAT_EXIGIR_LICENCIA:
+    if not settings.exige_licencia:
         return
     from app.core import licencia
 
@@ -260,10 +267,32 @@ def _revisar_licencia(negocio: Negocio) -> None:
         )
 
 
+def _revisar_respaldo() -> None:
+    """En producción no se gasta un número sin respaldo configurado.
+
+    Si el equipo del local se pierde sin respaldo, se pierde la numeración y
+    MINAT volvería a emitir números ya usados; además se van los XML y las
+    constancias que hay obligación de conservar. Antes MINAT avisaba y
+    seguía. Solo frena lo NUEVO: reintentar e informar lo ya emitido sigue,
+    porque dejarlo sin informar sería la infracción.
+    """
+    if not settings.en_produccion or settings.MINAT_RESPALDO_RUTA.strip():
+        return
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail=(
+            "Producción necesita respaldo: configura MINAT_RESPALDO_RUTA con una carpeta "
+            "que salga de este equipo (OneDrive, Drive, un disco de red). Sin respaldo, "
+            "perder esta PC es perder la numeración y los comprobantes."
+        ),
+    )
+
+
 def emitir(
     negocio: Negocio, sesion: Session, solicitud: SolicitudComprobante
 ) -> ComprobanteCalculado:
     """Compone el comprobante consumiendo el correlativo de verdad."""
+    _revisar_respaldo()
     _revisar_licencia(negocio)
     _revisar_antes_de_gastar_numero(negocio, sesion, solicitud)
     try:
@@ -546,6 +575,27 @@ def firmar_enviar_y_registrar(
                 f"{numeracion(calculado)} quedó pendiente y se vuelve a consultar solo."
             ),
         ) from error
+    motivo = discrepancia_de_comprobante(
+        constancia,
+        nombre_cdr,
+        ruc=negocio.ruc,
+        tipo=calculado.comprobante.tipo.value,
+        serie=fila.serie,
+        numero=fila.numero,
+    )
+    if motivo:
+        # La misma regla que en el reintento: una constancia que no es de este
+        # comprobante no se anota ni se guarda. Sigue pendiente y el reintento
+        # consulta o reenvía; lo peor que pasa es esperar a la de verdad.
+        fila.descripcion_sunat = f"Constancia que no corresponde: {motivo}"[:500]
+        sesion.commit()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=(
+                f"La constancia que devolvió SUNAT no es de {numeracion(calculado)}: "
+                f"{motivo}. Quedó pendiente y MINAT la vuelve a consultar sola."
+            ),
+        )
     destino = guardar_cdr(respuesta.nombre_zip, respuesta.contenido_zip, negocio)
     anotar_constancia(fila, constancia, str(destino))
     sesion.commit()
@@ -682,6 +732,7 @@ def componer_nota(
 
 
 def emitir_la_nota(negocio: Negocio, sesion: Session, solicitud, original) -> dict:
+    _revisar_respaldo()
     certificado = certificado_de(negocio)
     credenciales, url = conexion(negocio)
 

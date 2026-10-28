@@ -7,7 +7,7 @@ del proyecto ni la carpeta de respaldo del .env.
 from __future__ import annotations
 
 import asyncio
-import gzip
+import hashlib
 import json
 import sqlite3
 from datetime import datetime, timedelta
@@ -85,9 +85,8 @@ def test_tomar_deja_la_foto_comprimida_y_su_manifiesto(instalacion, tmp_path):
     assert manifiesto["minat_version"] == settings.APP_VERSION
     assert manifiesto["base"]["tablas"] == {"ventas": 1}
     assert manifiesto["base"]["sha256_comprimido"] == respaldo.huella(foto.archivo)
-    with gzip.open(foto.archivo, "rb") as comprimido:
-        descomprimida = tmp_path / "descomprimida.db"
-        descomprimida.write_bytes(comprimido.read())
+    descomprimida = tmp_path / "descomprimida.db"
+    descomprimida.write_bytes(respaldo.abrir(foto))
     assert respaldo.huella(descomprimida) == manifiesto["base"]["sha256"]
 
 
@@ -445,3 +444,65 @@ def test_produccion_pide_el_ensayo_y_lo_reconoce(instalacion):
     evidencia["comparacion"]["fiel"] = False
     (ensayos / "restauracion-2.json").write_text(json.dumps(evidencia), encoding="utf-8")
     assert _revisar(revisar_ensayo_de_restauracion)[0][0] == "GRAVE"
+
+
+# --- la foto va cifrada (MIN-05) -------------------------------------------
+
+
+def test_con_llave_maestra_la_foto_va_cifrada(instalacion, tmp_path):
+    base = tmp_path / "minat.db"
+    _base_en_wal(base).close()
+
+    foto = respaldo.tomar("manual", base=base)
+
+    assert foto.archivo.name.endswith(".db.gz.cifrado")
+    assert foto.manifiesto["base"]["cifrado"] == respaldo.CIFRADO
+    crudo = foto.archivo.read_bytes()
+    assert not crudo.startswith(b"\x1f\x8b"), "no es un gzip que cualquiera abre"
+    assert b"ventas" not in crudo
+    assert hashlib.sha256(respaldo.abrir(foto)).hexdigest() == foto.manifiesto["base"]["sha256"]
+
+
+def test_la_llave_de_las_fotos_no_es_la_maestra(monkeypatch):
+    from cryptography.fernet import Fernet
+
+    maestra = Fernet.generate_key().decode()
+    token = respaldo.llave_de_respaldo(maestra).encrypt(b"x")
+    with pytest.raises(Exception):  # noqa: B017 - cualquier rechazo sirve
+        Fernet(maestra.encode()).decrypt(token)
+
+
+def test_sin_llave_maestra_la_foto_va_sin_cifrar_y_lo_dice(instalacion, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "MINAT_LLAVE_MAESTRA", "")
+    base = tmp_path / "minat.db"
+    _base_en_wal(base).close()
+
+    foto = respaldo.tomar("manual", base=base)
+
+    assert foto.archivo.name.endswith(".db.gz")
+    assert foto.manifiesto["base"]["cifrado"] is None
+    assert hashlib.sha256(respaldo.abrir(foto)).hexdigest() == foto.manifiesto["base"]["sha256"]
+
+
+def test_una_foto_vieja_sin_cifrar_se_sigue_abriendo(instalacion, tmp_path, monkeypatch):
+    """Las fotos de antes de cifrar no tienen la marca en el manifiesto."""
+    monkeypatch.setattr(settings, "MINAT_RESPALDO_CIFRADO", False)
+    base = tmp_path / "minat.db"
+    _base_en_wal(base).close()
+    foto = respaldo.tomar("manual", base=base)
+    del foto.manifiesto["base"]["cifrado"]
+
+    assert hashlib.sha256(respaldo.abrir(foto)).hexdigest() == foto.manifiesto["base"]["sha256"]
+
+
+def test_una_carpeta_sincronizada_sale_del_equipo(tmp_path):
+    carpeta = tmp_path / "OneDrive" / "MINAT-respaldo"
+    carpeta.mkdir(parents=True)
+    assert respaldo.sale_del_equipo(carpeta)
+
+
+def test_una_carpeta_cualquiera_del_mismo_disco_no_sale(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    carpeta = tmp_path / "copias"
+    carpeta.mkdir()
+    assert not respaldo.sale_del_equipo(carpeta)

@@ -136,6 +136,16 @@ def anotar_ticket(sesion: Session, fila: ResumenEnviado, ticket: str) -> None:
     sesion.add(fila)
 
 
+def resumen_del_ticket(sesion: Session, negocio: Negocio, ticket: str) -> ResumenEnviado | None:
+    """El resumen de ESTE negocio que viajó con ese ticket, si hay uno."""
+    return sesion.scalar(
+        select(ResumenEnviado).where(
+            ResumenEnviado.negocio_id == negocio.id,
+            ResumenEnviado.ticket == ticket,
+        )
+    )
+
+
 def cerrar_resumen(
     sesion: Session,
     negocio: Negocio,
@@ -179,5 +189,6 @@ __all__ = [
     "cerrar_resumen",
     "listar_resumenes",
     "registrar_envio",
+    "resumen_del_ticket",
     "siguiente_correlativo",
 ]

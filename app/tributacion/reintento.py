@@ -45,6 +45,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core import turno
 from app.core.config import settings
 from app.core.database import SesionLocal
 from app.core.registro import obtener
@@ -54,9 +55,9 @@ from app.tributacion.almacen import guardar_cdr
 from app.tributacion.domain.tiempo import ahora_peru_naive
 from app.tributacion.emision import conexion
 from app.tributacion.sunat.cdr import (
-    ConstanciaRecepcion,
     ErrorDeCDR,
     EstadoComprobante,
+    discrepancia_de_comprobante,
     fallo_definitivo,
     leer_cdr,
 )
@@ -183,22 +184,26 @@ def _aplicar(
 ) -> Resultado:
     """Lee la constancia, comprueba que sea de ESTE comprobante y la anota."""
     try:
-        _, cdr = extraer_xml(contenido)
+        nombre_xml, cdr = extraer_xml(contenido)
         constancia = leer_cdr(cdr)
         constancia.estado  # noqa: B018 - un código fuera de rango revienta acá, no después
     except (ErrorDeEmpaquetado, ErrorDeCDR) as error:
         return _sigue(fila, f"SUNAT devolvió una constancia que no se puede leer: {error}")
 
-    if not _es_de(constancia, fila):
+    motivo = discrepancia_de_comprobante(
+        constancia,
+        nombre_xml,
+        ruc=negocio.ruc,
+        tipo=fila.tipo,
+        serie=fila.serie,
+        numero=fila.numero,
+    )
+    if motivo:
         # No debería pasar nunca. Si pasa, anotarla sería dar por informado
         # un comprobante con la constancia de otro.
-        registro.error(
-            "La constancia de %s dice ser de %s", fila.numeracion, constancia.comprobante
-        )
+        registro.error("La constancia recibida para %s %s", fila.numeracion, motivo)
         return _sigue(
-            fila,
-            f"La constancia que devolvió SUNAT es de {constancia.comprobante}, "
-            f"no de {fila.numeracion}.",
+            fila, f"La constancia que devolvió SUNAT no es de {fila.numeracion}: {motivo}."
         )
 
     destino = guardar_cdr(paquete, contenido, negocio)
@@ -210,23 +215,6 @@ def _aplicar(
         como=como,
         detalle=constancia.resumen(),
     )
-
-
-def _es_de(constancia: ConstanciaRecepcion, fila: ComprobanteEmitido) -> bool:
-    """Si la constancia habla de este comprobante.
-
-    Se compara serie y número como número: SUNAT puede devolver "B001-1"
-    para lo que se envió como "B001-00000001". Una constancia que no dice
-    de qué es se acepta, porque llegó como respuesta a este archivo.
-    """
-    referencia = (constancia.comprobante or "").strip()
-    if not referencia:
-        return True
-    serie, _, numero = referencia.rpartition("-")
-    try:
-        return serie.upper() == fila.serie.upper() and int(numero) == fila.numero
-    except ValueError:
-        return False
 
 
 def _fallo(fila: ComprobanteEmitido, rechazo: RechazoSunat) -> Resultado:
@@ -425,7 +413,10 @@ async def reintentar_cada_tanto() -> None:
     espera = settings.MINAT_REINTENTO_MINUTOS * 60
     while True:
         try:
-            await asyncio.to_thread(_una_ronda)
+            # Con varios procesos, el reintento corre en uno solo: dos que
+            # reenvían el mismo pendiente a la vez se pisan (app/core/turno.py).
+            if turno.es_mio("reintento"):
+                await asyncio.to_thread(_una_ronda)
         except Exception:  # pragma: no cover - es la red de seguridad del bucle
             registro.exception("Falló una ronda del reintento automático")
         await asyncio.sleep(espera)
