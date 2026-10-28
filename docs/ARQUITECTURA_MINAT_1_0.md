@@ -12,10 +12,10 @@ Se conserva lo que funciona: Python, FastAPI, SQLAlchemy, el motor tributario co
 | --- | --- | --- |
 | Dominio tributario | `app/tributacion/domain/`, `services/` | Comprobante, ítems, totales, validaciones. `Decimal`, sin red ni base |
 | SUNAT | `app/tributacion/sunat/` | XML UBL 2.1, firma, ZIP, cliente SOAP, CDR, simulador, lector XML seguro |
-| Orquestación | `app/tributacion/emision.py`, `reintento.py`, `integridad.py` | El camino de una venta, los pendientes, la verificación del disco |
-| Negocios y registro | `app/negocios/` | Negocios, series, comprobantes, historial, alertas, contabilidad |
+| Orquestación | `app/tributacion/emision.py`, `reintento.py`, `integridad.py`, `ambiente.py` | El camino de una venta, los pendientes, la verificación del disco, y que una instalación no mezcle pruebas con producción |
+| Negocios y registro | `app/negocios/` | Negocios, series, comprobantes, historial, alertas, contabilidad, el salón del local (`salon.py`: equipos enlazados, estado compartido y presencia) |
 | Núcleo | `app/core/` | Configuración, base, usuarios, secretos, licencias, firma, actualizaciones |
-| API | `app/api/routes/` | Caja (`tributacion`, `panel`), consola (`maestro`), `central`, `sesion` |
+| API | `app/api/routes/` | Caja (`tributacion`, `panel`), consola (`maestro`), `central`, `sesion`, y el salón para el POS (`salon`, con la llave de cada equipo) |
 | Pantallas | `app/web/` | Caja, consola, central, marca |
 
 Una regla de esta auditoría: todo lo que habla con SUNAT pasa por `cliente_soap.cliente_para()`, y todo lo que lee XML de afuera por `xml_seguro.leer()`. Un solo sitio para cada cosa que cuesta caro hacer dos veces distinto.
@@ -29,7 +29,7 @@ Hoy un comprobante tiene cuatro estados. El prompt propone doce. No se agregan t
 | CREADO, XML_GENERADO, FIRMADO | No se guardan | Ocurren dentro de `firmar_enviar_y_registrar` antes del primer guardado; si algo falla ahí no se envía nada (probado: disco lleno) |
 | PENDIENTE_ENVIO, ENVIADO, PENDIENTE_RESPUESTA, ERROR_TRANSITORIO | `pendiente` + `codigo_sunat` | El registro se escribe como pendiente antes de enviar (IMPLEMENTADO). El código distingue "sin respuesta" de "SUNAT dijo 0109" |
 | ACEPTADO, ACEPTADO_CON_OBSERVACIONES, RECHAZADO | Iguales | Ya existían |
-| REQUIERE_REVISION | PENDIENTE | Para lo que el reintento no puede resolver solo (constancia de otro documento, 1033 sin constancia en beta). Hoy queda pendiente con su motivo |
+| REQUIERE_REVISION | `pendiente` con un código que reenviar no arregla (IMPLEMENTADO 28/10) | Clave SOL rechazada (0101 a 0106, 0111 a 0113, 0154) o archivo que SUNAT no puede leer (0151 a 0161, 0300 a 0306). Sigue sin informar, así que los plazos y el resumen lo tratan como pendiente; lo único distinto es que el reintento automático no lo toca y la alerta dice qué corregir (`cdr.requiere_revision`) |
 | ANULADO | PENDIENTE | Con nota de crédito ya se anula una venta; el estado ANULADO llega con la comunicación de baja |
 
 El **historial** de cada cambio sí está (IMPLEMENTADO): tabla `comprobante_eventos`, escrita por un hook de SQLAlchemy en cada cambio de estado o de código SUNAT, venga de donde venga.
@@ -43,6 +43,8 @@ El **historial** de cada cambio sí está (IMPLEMENTADO): tabla `comprobante_eve
 | `produccion` | Sí, a producción | `SUNAT_ALLOW_PRODUCTION=true` + `MINAT_LLAVE_MAESTRA` + Clave SOL del negocio |
 
 Cualquier otro valor no emite. Las direcciones son configurables.
+
+Una instalación emite en uno solo: la primera emisión anota si es de pruebas o de producción, y desde ahí MINAT no arranca ni emite en el otro (`app/tributacion/ambiente.py`). Los comprobantes no guardan a qué SUNAT fueron, y sin esto el resumen diario de producción podría informar boletas de prueba.
 
 ## MINAT Local y MINAT Central
 
@@ -74,7 +76,7 @@ Hoy el local manda un "parte" con su estado cada 10 minutos (IMPLEMENTADO). Para
 
 ### Base de datos
 
-- **Local: SQLite** con WAL. La concurrencia está probada (8 hilos, sin números repetidos). Alcanza para un local con varias cajas: medida el 28/10/2026 con uvicorn por TCP y SUNAT simulada, 20 cajas emitiendo a la vez y 5 sin pausa durante un minuto (1369 boletas) no dieron errores ni repitieron o saltaron números, y la memoria no creció (`docs/analisis/carga-2026-10-28.md`). Con SUNAT real cada boleta suma lo que tarde SUNAT en contestar.
+- **Local: SQLite** con WAL. La concurrencia está probada (8 hilos, sin números repetidos). Alcanza para un local con varias cajas: medida el 28/10/2026 con uvicorn por TCP y SUNAT simulada, 20 cajas emitiendo a la vez y 5 sin pausa durante un minuto (1335 boletas, en Python 3.13) no dieron errores ni repitieron o saltaron números, y la memoria no creció (`docs/analisis/carga-2026-10-28.md`). Con SUNAT real cada boleta suma lo que tarde SUNAT en contestar.
 - **Central: PostgreSQL** (`psycopg` ya está en `requirements.txt`). PENDIENTE: correr la suite contra PostgreSQL en CI antes de usarlo.
 
 ### Tareas de fondo con varios procesos

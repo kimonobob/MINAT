@@ -90,6 +90,23 @@ Si el router le cambia la IP a la PC, MINAT rehace su certificado solo y las
 tablets no se enteran. Si la PC se reemplaza (o se restaura en otra), hay que
 repetir los pasos en cada tablet: la autoridad nueva es otra.
 
+Después, **enlazar cada equipo** al salón, también una sola vez. Es lo que
+deja que el mozo, la cocina y la caja compartan los pedidos por la red del
+local, sin internet (hasta el 28/10/2026 el sistema del local lo hacía por un
+servicio en internet; ya no):
+
+1. En la consola, ficha del negocio › **Equipos del salón**: escribir el
+   nombre del equipo (*Tablet del mozo*, *Monitor de cocina*, *Caja*) y
+   **Dar código**. El código vale una vez y vence a los 15 minutos.
+2. En el equipo, abrir `https://<IP de la PC>:8443/local/` (en la PC de la
+   caja, `http://127.0.0.1:8000/local/`), tocar el chip de la portada y
+   escribir el código en **Enlazar este equipo**.
+
+La llave de cada equipo solo sirve para el salón: no emite comprobantes ni
+entra a la consola. Si una tablet se pierde, se le quita el permiso en la misma
+lista y deja de entrar en el acto. Al restaurar en otra PC los equipos siguen
+enlazados (sus llaves viajan en la base); lo que cambia es la autoridad.
+
 Genera la llave de administración:
 
 ```bash
@@ -229,6 +246,10 @@ Cuando salga limpio, **emite una sola boleta real de una venta chica** y
 búscala en la consulta pública de comprobantes de SUNAT. Si aparece, el
 circuito está cerrado. Recién entonces, el resto del día.
 
+El paso a paso completo del primer día con un negocio real, con lo que
+consigue el dueño, el simulacro con la cajera y cómo volver atrás, está en
+[`docs/PILOTO.md`](docs/PILOTO.md).
+
 ---
 
 ## El día a día
@@ -302,23 +323,30 @@ completa corre sola en cada arranque y queda en `MINAT-datos/REVISION.txt`.
 
 1. En la PC nueva, instala MINAT y **ciérralo** después del primer arranque.
 2. En `MINAT-datos/.env`, pon la `MINAT_LLAVE_MAESTRA` que guardaste.
-3. Restaura desde la carpeta de respaldo (la de OneDrive, ya sincronizada):
+3. Restaura desde la carpeta de respaldo (la de OneDrive, ya sincronizada),
+   con el mismo `.exe` y sin instalar nada más:
 
    ```bash
-   python -m scripts.restaurar --desde "C:/Users/<usuario>/OneDrive/MINAT-respaldo" ^
-     --hacia "C:/Users/<usuario>/AppData/Local/MINAT/MINAT-datos" --reemplazar
+   MINAT.exe --restaurar --desde "C:\Users\<usuario>\OneDrive\MINAT-respaldo"
    ```
 
-   `--reemplazar` aparta lo que el primer arranque creó en
-   `antes-de-restaurar-<fecha>/`; no borra nada. Si no hay Python en esa
-   PC, corre el comando desde la tuya, con `--hacia` en una carpeta, y
-   copia `data/` y `storage/` a `MINAT-datos`.
-4. Lee el informe. "Lista para emitir" quiere decir que la foto coincide con
-   su huella, que cada certificado abre y que ninguna serie va a repetir un
-   número: si la foto era de antes de las últimas ventas, la restauración
+   Restaura en la carpeta de datos de esa instalación. Lo que el primer
+   arranque creó queda en `antes-de-restaurar-<fecha>/`; no se borra nada y
+   el `.env` no se toca. Sin la llave maestra en el `.env` no hace nada: con
+   una llave nueva, lo restaurado no abriría. Con `--foto <nombre>` se elige
+   una foto que no sea la más nueva. (Con Python, lo mismo es
+   `python -m scripts.restaurar --desde ... --hacia <MINAT-datos> --reemplazar`.)
+4. Lee el informe, que se muestra en una ventana y queda en
+   `RESTAURACION.txt`. "Lista para emitir" quiere decir que la foto coincide
+   con su huella, que cada certificado abre y que ninguna serie va a repetir
+   un número: si la foto era de antes de las últimas ventas, la restauración
    adelanta la serie hasta el último XML que hay en el respaldo, y lista
    esas ventas para que alguien confirme que llegaron a SUNAT.
-5. Arranca MINAT y corre `python -m scripts.verificar_integridad`.
+5. Arranca MINAT. La revisión completa de la instalación queda en
+   `REVISION.txt`; soporte puede además correr
+   `python -m scripts.verificar_integridad`.
+6. Repite en cada tablet la instalación de la autoridad: la de esta PC es
+   otra. Los equipos del salón siguen enlazados.
 
 ---
 

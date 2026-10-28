@@ -6,7 +6,7 @@ Ningún punto se marca por haber escrito código: se marca con la evidencia al l
 
 ### Técnico
 
-- [x] Suite completa sin fallas (992 aprobadas, 28 de octubre de 2026; con cobertura, `docs/analisis/analisis-2026-10-28.md`)
+- [x] Suite completa sin fallas en Python 3.13 (1053 aprobadas, 28 de octubre de 2026; cobertura de `app/` 93 %, `docs/analisis/analisis-2026-10-28.md`)
 - [x] Las pruebas no tocan datos reales, respaldo ni llave maestra (`conftest.py`, verificado sobre 57 archivos)
 - [x] Boleta, factura, nota de crédito y resumen diario aceptados en SUNAT beta (`SUNAT_BETA_PRUEBAS.md`)
 - [x] Errores transitorios de SUNAT quedan pendientes, no rechazados
@@ -18,21 +18,25 @@ Ningún punto se marca por haber escrito código: se marca con la evidencia al l
 - [x] Alerta y control del plazo de 3 días de las facturas (R.S. 000003-2023/SUNAT)
 - [x] La foto de la base va cifrada; la base se pone al día sola al arrancar, con copia previa y vuelta atrás (`tests/test_migracion_asistida.py`)
 - [x] La consola abre sin internet (React viaja con ella)
-- [x] Dependencias revisadas con `pip-audit` y `bandit`, e historial de git sin secretos (`docs/SEGURIDAD.md`, 28/10/2026)
+- [x] Dependencias revisadas con `pip-audit` y `bandit`, e historial de git sin secretos (`docs/SEGURIDAD.md`, 28/10/2026). Con Python 3.13, ningún aviso en ninguno de los 81 paquetes
 - [x] Las herramientas de análisis son del proyecto y dejan informe con fecha (`python -m scripts.auditar`, `docs/analisis/`)
 - [x] En producción MINAT no arranca sin llave maestra, respaldo escribible y cerrado, ni con la base a medio actualizar; el `.exe` muestra qué falta (`tests/test_preparacion.py`)
 - [x] El `.exe` trae Alembic y las migraciones: probado con `MINAT.exe --preparar-base` sobre una base en la 0008 (llegó a la 0011 conservando los datos) y sobre una revisión desconocida (se negó sin tocarla), 28/10/2026
 - [x] La base sube desde cada revisión publicada, anotada o no (`tests/test_migracion_asistida.py`)
 - [x] El actualizador no visita direcciones internas ni sigue redirecciones hacia ellas; el proxy solo se cree desde `APP_PROXY_IPS`
 - [x] SUNAT beta con el código actual: boleta, factura, nota de crédito y resumen aceptados (`docs/SUNAT_BETA_PRUEBAS.md`, 28/10/2026)
+- [x] El salón del local (mozo, cocina, caja) se sincroniza por MINAT en la red del local, sin internet y sin servicios de terceros; cada equipo se enlaza con un código de un solo uso de la consola y se le puede quitar el permiso (`tests/test_salon.py`; dos navegadores sincronizando de verdad, cambios simultáneos sin perder ninguno y un equipo quitado que queda afuera, 28/10/2026)
+- [x] Una instalación emite en un solo ambiente: la que emitió pruebas no arranca ni emite en producción, para que el resumen diario nunca informe boletas de prueba (`tests/test_ambiente.py`)
+- [x] Lo que SUNAT contesta y reenviar no arregla (Clave SOL mal, archivo ilegible) queda esperando revisión: no se reintenta solo, no traba al usuario SOL y la alerta dice qué corregir (`tests/test_reintento_pendientes.py`)
+- [x] La ficha de cada comprobante en la consola muestra lo emitido de verdad (líneas, totales, importe en letras, respuesta de SUNAT); antes mostraba textos de ejemplo
 - [x] Carga medida con el código actual, con uvicorn por TCP y SUNAT simulada: hasta 20 cajas a la vez y 5 emitiendo sin pausa durante un minuto, sin errores, sin números repetidos ni saltos y con la memoria estable (`python -m scripts.medir_carga`, `docs/analisis/carga-2026-10-28.md`)
 - [ ] Llave de firma fuera de OneDrive y cifrada (`SEGURIDAD.md`)
-- [ ] Python 3.12 y `.exe` reconstruido y probado en la PC del local (el `.exe` con estos cambios se construye: verificado el 28/10/2026 en una carpeta aparte; falta probarlo en la PC del local)
+- [ ] Python 3.13 y `.exe` reconstruido y probado en la PC del local (ver la evidencia del 28/10/2026 en `docs/ROADMAP.md`; falta probarlo en la PC del local)
 - [ ] La autoridad local instalada en cada tablet del local, y la venta recorrida con la cajera desde la tablet
 - [x] Respaldo completo: foto de la base cada hora si cambió, más una al cerrar, junto al espejo de XML, CDR y certificados (`app/core/respaldo.py`)
-- [x] Ensayo de restauración en una carpeta limpia, con MINAT arrancado en un proceso aparte y comparación byte a byte: **fiel, no se perdió nada** (27 de octubre de 2026, `python -m scripts.ensayo_restauracion`, evidencia en `data/archivo/ensayos/restauracion-20261027-132242.json`; repetido el 28 con el código actual y la foto cifrada, otra vez fiel: `restauracion-20261028-083821.json`). Detalle abajo
-- [ ] El mismo ensayo **sin hallazgos**: hoy arrastra los que ya tenía la instalación original (B001-1 y B001-2, dos certificados pisados por las pruebas y la nota de crédito 07-B001-1 suelta). Ver "Ensayo de restauración"
-- [ ] Restaurar en otra PC con el `.exe`, siguiendo `DESPLIEGUE.md` ("Si el equipo del local se pierde")
+- [x] Ensayo de restauración en una carpeta limpia, con MINAT arrancado en un proceso aparte y comparación byte a byte: **fiel, no se perdió nada** (27 de octubre de 2026, `python -m scripts.ensayo_restauracion`, evidencia en `data/archivo/ensayos/restauracion-20261027-132242.json`; repetido el 28 con la foto cifrada, otra vez fiel: `restauracion-20261028-083821.json`, y con el código final en Python 3.13: `restauracion-20261028-175738.json`). Detalle abajo
+- [ ] El mismo ensayo **sin hallazgos** en la instalación del desarrollo: desde el 28/10 arrastra solo B001-1 y B001-2 (beta, RUC de prueba; su XML original está solo en el historial de OneDrive). La nota de crédito suelta, sus constancias y los dos certificados pisados se apartaron sin borrar (`data/archivo/apartado-20261028-112258/LISTA.md`). La instalación del piloto empieza limpia
+- [ ] Restaurar en otra PC con el `.exe`, siguiendo `DESPLIEGUE.md` ("Si el equipo del local se pierde"). Desde el 28/10 se hace con `MINAT.exe --restaurar`, sin instalar Python
 - [ ] La llave maestra de cada local guardada fuera del equipo (gestor de contraseñas o papel en lugar seguro): sin ella, lo restaurado no abre la contraseña del certificado ni la Clave SOL
 - [ ] Consulta de CDR probada en producción con un comprobante real
 - [ ] Resumen diario en producción con boletas ya enviadas una por una: confirmar que SUNAT lo acepta igual que beta
@@ -48,9 +52,9 @@ Ningún punto se marca por haber escrito código: se marca con la evidencia al l
 ### Operación
 
 - [x] Procedimiento de contingencia escrito (`docs/CONTINGENCIA.md`)
-- [ ] Ese procedimiento repasado con la cajera y el dueño del local, en un simulacro
-- [ ] Contacto de soporte y horario acordados
-- [ ] Plan de reversión: cómo volver a la versión anterior (la anterior queda en GitHub Releases)
+- [ ] Ese procedimiento repasado con la cajera y el dueño del local, en un simulacro (el guion está en `docs/PILOTO.md`, punto 4)
+- [ ] Contacto de soporte y horario acordados (la tabla para completar está en `docs/PILOTO.md`, punto 8)
+- [x] Plan de reversión: dejar de emitir sin abandonar lo pendiente, volver a la versión anterior (al actualizarse, MINAT deja `MINAT-anterior.exe`) y a la base de antes (`docs/PILOTO.md`, punto 7)
 - [ ] Autorización expresa tuya para habilitar producción en esa instalación
 
 ## Ensayo de restauración

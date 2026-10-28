@@ -17,6 +17,9 @@ Para vender sin prometer de más. Si algo no está en la primera tabla, MINAT no
 | Tasa de IGV por negocio (18 %, o la reducida de restaurantes MYPE) | Sí | |
 | Facturas en dólares, con el tipo de cambio del día | Sí | |
 | Representación impresa con QR | Sí | |
+| Lo que SUNAT contesta y reenviar no arregla (Clave SOL mal, archivo ilegible): queda esperando revisión, sin reintentos que traben al usuario SOL | Sí | `tests/test_reintento_pendientes.py` |
+| Sincronizar el salón del local (mozo, cocina y caja) por la red del local, sin internet, con equipos enlazados | Sí | `tests/test_salon.py` y dos navegadores de verdad (28/10/2026) |
+| Restaurar en otra PC con el mismo `.exe`, sin instalar Python | Sí (`MINAT.exe --restaurar`) | `tests/test_preparacion.py`; falta hacerlo en otra PC |
 
 ## Lo que no hace
 

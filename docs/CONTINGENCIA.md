@@ -31,12 +31,15 @@ Lo mismo que sin internet: MINAT reintenta. Si el aviso dice "SUNAT ya lo tiene 
 
 ## Si SUNAT rechaza un comprobante
 
-La alerta dice qué hacer, y depende del tipo:
-
-- **Factura rechazada**: ese número ya no se puede usar. Se corrige el dato y se emite una factura **nueva**.
-- **Boleta rechazada**: se corrige el dato y se vuelve a enviar con el mismo número.
+Factura o boleta, es lo mismo: **ese número queda gastado y el rechazado no se reenvía**. Se corrige el dato que dice SUNAT y se vuelve a cobrar la venta: MINAT emite un comprobante nuevo, con otro número. La ficha del comprobante en la consola dice qué contestó SUNAT y estos mismos pasos.
 
 Si no está claro qué dato está mal, avisar a soporte antes de emitir de nuevo.
+
+## Si la alerta dice que SUNAT no acepta el usuario SOL
+
+Esos comprobantes quedan pendientes (no están informados), pero MINAT **no los reenvía solo**: con la clave mal, cada intento es un ingreso fallido que puede trabar al usuario SOL. Hay que revisar el usuario secundario y su Clave SOL en la ficha del negocio y, ya corregidos, apretar **Reintentar** en Alertas. Los plazos siguen corriendo: se atiende ese mismo día.
+
+Lo mismo con la alerta "SUNAT no pudo leer" un comprobante: reenviar el mismo archivo daría lo mismo. Se avisa a soporte.
 
 ## Todos los días, al cerrar caja
 
@@ -53,10 +56,18 @@ Si no está claro qué dato está mal, avisar a soporte antes de emitir de nuevo
 
 En producción, MINAT no atiende si falta algo que no se puede dejar para después (el respaldo, la llave maestra) o si la base no se pudo poner al día. En vez de la consola muestra una ventana con lo que falta. **No se instala otro MINAT ni se emite desde otro sistema con la misma serie**: se repetirían números. Se llama a soporte, que lo arregla en el `.env` de `MINAT-datos` siguiendo lo que dice la ventana, y se vuelve a abrir MINAT.
 
+## Si se pierde una tablet o se va alguien
+
+En la consola, ficha del negocio › **Equipos del salón**, apretar **Quitar** en ese equipo. Deja de entrar en el acto; los demás siguen igual. Para una tablet nueva se da otro código.
+
+## Si se apaga la PC de la caja un rato
+
+El mozo y la cocina dejan de verse, porque se sincronizan por MINAT en esa PC. Cada tablet sigue tomando pedidos con lo suyo y lo sube apenas MINAT vuelve; mientras tanto, que una sola persona atienda cada mesa. Si se cae solo el internet, el salón no se entera: lo único que espera es el envío a SUNAT.
+
 ## Si la PC de la caja no prende o se pierde
 
 1. **No instalar MINAT de cero y ponerse a emitir.** Empezaría la numeración otra vez y repetiría números que SUNAT ya tiene.
-2. Llamar a soporte. Con el respaldo de OneDrive y **la llave maestra que se guardó al instalar**, se restaura en otra PC (`DESPLIEGUE.md`, "Si el equipo del local se pierde"). La restauración adelanta las series hasta el último número que hay en el respaldo.
+2. Llamar a soporte. Con el respaldo de OneDrive y **la llave maestra que se guardó al instalar**, se restaura en otra PC con el mismo `MINAT.exe --restaurar`, sin instalar nada más (`DESPLIEGUE.md`, "Si el equipo del local se pierde"). La restauración adelanta las series hasta el último número que hay en el respaldo.
 3. Mientras tanto, si hay que vender, se vende con comprobantes que se registren después siguiendo la indicación del contador. MINAT no emite comprobantes de contingencia en papel.
 
 Sin la llave maestra, la foto de la base no se abre: por eso se guarda fuera de la PC el día de la instalación.

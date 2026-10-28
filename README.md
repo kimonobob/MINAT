@@ -6,10 +6,11 @@ Plataforma modular en Python/FastAPI que prepara la base para facturación elect
 
 ## Tecnologías
 
-- Python 3.10+
+- Python 3.13 (con el que se prueba y el que lleva el `.exe`; el código sigue andando en 3.10)
 - FastAPI + Uvicorn
 - Pydantic / pydantic-settings
 - SQLAlchemy 2.x (SQLite en desarrollo, listo para PostgreSQL)
+- Alembic, para las migraciones de la base
 - pytest
 
 ## Estructura

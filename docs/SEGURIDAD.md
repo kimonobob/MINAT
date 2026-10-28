@@ -8,7 +8,7 @@ Estados: **IMPLEMENTADO** (con prueba), **PENDIENTE**, **BLOQUEADO**.
 
 | # | Requisito | Cómo está hoy | Estado |
 | --- | --- | --- | --- |
-| 1 | Autenticación robusta | Sesión por cookie para personas; llave por negocio para la caja; llave de instalación para el central | IMPLEMENTADO |
+| 1 | Autenticación robusta | Sesión por cookie para personas; llave por negocio para la caja; llave por equipo para el salón del local (se enlaza con un código de un solo uso y solo sirve para el salón); llave de instalación para el central | IMPLEMENTADO |
 | 2 | Autorización por rol, empresa y sucursal | Roles (dueño, operador, contador, negocio) y alcance por negocio. **No hay sucursales** | IMPLEMENTADO (sin sucursal) |
 | 3 | Segundo factor | TOTP opcional para todos, compatible con Google Authenticator | IMPLEMENTADO. Obligarlo para cuentas de MINAT: PENDIENTE |
 | 4 | Contraseñas | scrypt con sal propia por cuenta; nunca en claro | IMPLEMENTADO |
@@ -27,7 +27,7 @@ Estados: **IMPLEMENTADO** (con prueba), **PENDIENTE**, **BLOQUEADO**.
 | 17 | Respaldos cifrados | La foto de la base va **cifrada** (Fernet, con una llave derivada de la maestra por HKDF). El espejo de XML y CDR no, a propósito: son los comprobantes mismos y tienen que leerse sin MINAT; los `.pfx` van protegidos por su contraseña. `revisar_produccion` avisa si la foto va sin cifrar o si el respaldo está en el mismo disco | IMPLEMENTADO (MIN-05) |
 | 18 | Recuperación ante desastres | Foto de la base cada hora, restauración que adelanta las series y ensayo automático con evidencia (ver abajo) | PROBADO LOCALMENTE |
 | 19 | Actualizaciones verificadas | Manifiesto firmado y SHA-256 por archivo | IMPLEMENTADO (depende del punto 6) |
-| 20 | Aislamiento entre negocios | Toda ruta con RUC verifica el alcance. Una cuenta de negocio recibe 404, no 403, para un RUC ajeno | IMPLEMENTADO |
+| 20 | Aislamiento entre negocios | Toda ruta con RUC verifica el alcance. Una cuenta de negocio recibe 404, no 403, para un RUC ajeno. Un equipo del salón solo ve el estado de su negocio (`tests/test_salon.py`) | IMPLEMENTADO |
 
 ## Producción: los candados
 
@@ -53,6 +53,20 @@ Ahora:
 - Detrás de un proxy, sus cabeceras (IP real y esquema) se creen solo si vienen de `APP_PROXY_IPS` (por defecto `127.0.0.1`). Antes se les creía viniendo de cualquiera, y un cliente que llegara directo podía decir que venía por HTTPS (REAUD-03). `revisar_produccion` marca GRAVE un `*`.
 
 Probado en `tests/test_red_segura.py` y, de punta a punta, con el servidor de verdad: HTTPS por la IP de la red valida contra la autoridad local, sin ella la conexión se rechaza, y por HTTP en la IP de la red nadie escucha.
+
+## El salón del local
+
+Hasta el 28/10/2026 el sistema del local (mozo, cocina, caja) sincronizaba sus equipos por un servicio en internet, con una clave pública dentro de la página y reglas que dejaban leer y escribir a cualquiera que la tuviera; el repositorio de ese sistema, además, era público. Ese día el repositorio pasó a privado y la sincronización pasó a MINAT, en la red del local (`app/negocios/salon.py`):
+
+- solo entra un equipo enlazado con un código de un solo uso que da la consola, vence a los 15 minutos y no queda guardado; probar códigos al azar se frena a los 10 intentos;
+- la llave de cada equipo se guarda solo como huella, no emite comprobantes ni entra a la consola, y se le quita desde la consola;
+- dos equipos que guardan sobre la misma revisión no se pisan: el segundo relee.
+
+**Pendiente del dueño:** pausar o borrar el proyecto de ese servicio y cambiar su clave, que estuvo publicada. El sistema del local ya no lo usa.
+
+## Pruebas y producción no se mezclan
+
+Los comprobantes no guardan a qué SUNAT fueron. Una instalación que emitió en beta y pasara a producción podría informar en el resumen diario boletas de prueba como ventas. Desde el 28/10 la primera emisión anota el ambiente de la instalación y MINAT no arranca ni emite en el otro (`app/tributacion/ambiente.py`, `tests/test_ambiente.py`). Producción va en una instalación limpia ([`PILOTO.md`](PILOTO.md)).
 
 ## La constancia es del comprobante
 
@@ -110,7 +124,7 @@ Revisión del 28 de octubre de 2026 (MIN-11), con las herramientas en un entorno
 - `pypdf` está instalado pero MINAT no lo usa; se recomienda desinstalarlo.
 - Las versiones exactas probadas están en `requirements-lock.txt` (se regenera con `python -m scripts.congelar_dependencias`).
 
-Desde el 28/10/2026 las herramientas son parte del proyecto (`requirements-dev.txt`) y corren juntas con `python -m scripts.auditar`, que deja un informe con fecha en `docs/analisis/` y falla si hay avisos en paquetes de producción, hallazgos medios o altos de bandit, o pruebas que no pasan. Lo mismo corre en cada subida a GitHub (`.github/workflows/calidad.yml`; todavía no corrió allá: el repositorio no se subió desde que se agregó). Cuenta como producción lo de `requirements.txt` y la ventana del `.exe` (`pywebview`), con todo lo que arrastran. En el informe del 28/10 los únicos avisos son de paquetes de desarrollo: `pillow` (la prueba del QR y el ícono) y `filelock`, que llega con el mismo `pip-audit`. Las versiones que los corrigen no existen para Python 3.10: se actualizan junto con Python.
+Desde el 28/10/2026 las herramientas son parte del proyecto (`requirements-dev.txt`) y corren juntas con `python -m scripts.auditar`, que deja un informe con fecha en `docs/analisis/` y falla si hay avisos en paquetes de producción, hallazgos medios o altos de bandit, o pruebas que no pasan. Lo mismo corre en cada subida a GitHub (`.github/workflows/calidad.yml`; todavía no corrió allá: el repositorio no se subió desde que se agregó). Cuenta como producción lo de `requirements.txt` y la ventana del `.exe` (`pywebview`), con todo lo que arrastran. Con el paso a Python 3.13 (28/10) entraron `pillow` 13 y `filelock` 4.2.4, que corrigen los avisos que quedaban (los dos eran solo de desarrollo): el informe del 28/10 no tiene **ningún aviso** en los 81 paquetes. El mismo cambio encontró que `alembic` no estaba en `requirements.txt` (estaba instalado a mano en el desarrollo): una instalación hecha desde los requisitos se quedaba sin migraciones. Ahora está declarado y en el lock.
 
 No es una prueba de penetración ni una certificación OWASP ASVS: es lo que se puede comprobar con herramientas sobre el código.
 
