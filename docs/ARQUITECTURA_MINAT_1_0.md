@@ -77,6 +77,14 @@ Hoy el local manda un "parte" con su estado cada 10 minutos (IMPLEMENTADO). Para
 - **Local: SQLite** con WAL. La concurrencia está probada (8 hilos, sin números repetidos). Alcanza para un local con varias cajas.
 - **Central: PostgreSQL** (`psycopg` ya está en `requirements.txt`). PENDIENTE: correr la suite contra PostgreSQL en CI antes de usarlo.
 
+### Tareas de fondo con varios procesos
+
+El reintento, el respaldo y el reportero viven dentro del servicio. Con varios procesos en el mismo equipo (`--workers`), cada tarea corre en uno solo: un candado del sistema operativo por tarea (`app/core/turno.py`), que se suelta solo si el proceso muere. **Varios servidores no están soportados**: dos equipos con la misma base harían dos rondas. Para eso hace falta un candado en la base o una cola, y hasta entonces MINAT corre en un solo servidor.
+
+### La red del local
+
+Sin pedirlo, MINAT atiende solo a `127.0.0.1`. Con `MINAT_RED_LOCAL`, abre una segunda puerta solo por HTTPS para las tablets (`app/core/servidor.py`), con una autoridad propia de cada instalación (`app/core/tls_local.py`). Fuera de desarrollo, HTTP desde otro equipo se rechaza en `app/main.py`. Detalle en `docs/SEGURIDAD.md`.
+
 ### Envío fuera de la petición (PENDIENTE)
 
 Hoy la caja espera a SUNAT (hasta `SUNAT_ESPERA`, 20 s) dentro de su petición. En el local es aceptable. Si un servidor atendiera a muchos negocios, el envío pasa a una cola, y como el registro ya se escribe como pendiente antes de enviar, la cola puede tomar los pendientes sin cambiar el modelo.

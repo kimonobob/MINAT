@@ -6,15 +6,22 @@ Ningún punto se marca por haber escrito código: se marca con la evidencia al l
 
 ### Técnico
 
-- [x] Suite completa sin fallas (837 aprobadas, 27 de octubre de 2026)
+- [x] Suite completa sin fallas (923 aprobadas, 28 de octubre de 2026)
 - [x] Las pruebas no tocan datos reales, respaldo ni llave maestra (`conftest.py`, verificado sobre 57 archivos)
 - [x] Boleta, factura, nota de crédito y resumen diario aceptados en SUNAT beta (`SUNAT_BETA_PRUEBAS.md`)
 - [x] Errores transitorios de SUNAT quedan pendientes, no rechazados
 - [x] Reintento con el mismo archivo y el mismo número; no toca lo que está en vuelo
 - [x] Integridad de XML y CDR verificable (`python -m scripts.verificar_integridad`)
-- [x] Producción con tres candados (`SUNAT_ENV`, `SUNAT_ALLOW_PRODUCTION`, `MINAT_LLAVE_MAESTRA`)
+- [x] Producción con sus candados (`SUNAT_ENV`, `SUNAT_ALLOW_PRODUCTION`, `MINAT_LLAVE_MAESTRA`), y sin gastar números sin respaldo configurado ni sin licencia vigente (`tests/test_ambientes.py`, `tests/test_licencia.py`)
+- [x] Red del local cerrada o cifrada: sin pedirlo atiende solo a este equipo; las tablets entran solo por HTTPS con la autoridad propia de la instalación; HTTP desde otro equipo se rechaza fuera de desarrollo (`tests/test_red_segura.py` y prueba de punta a punta con el servidor real, 28/10/2026)
+- [x] Una constancia solo se anota si es del comprobante (RUC, serie, número y tipo), en el envío, el reintento y el resumen (`tests/test_identidad_cdr.py`)
+- [x] Alerta y control del plazo de 3 días de las facturas (R.S. 000003-2023/SUNAT)
+- [x] La foto de la base va cifrada; la base se pone al día sola al arrancar, con copia previa y vuelta atrás (`tests/test_migracion_asistida.py`)
+- [x] La consola abre sin internet (React viaja con ella)
+- [x] Dependencias revisadas con `pip-audit` y `bandit`, e historial de git sin secretos (`docs/SEGURIDAD.md`, 28/10/2026)
 - [ ] Llave de firma fuera de OneDrive y cifrada (`SEGURIDAD.md`)
-- [ ] Python 3.12 y `.exe` reconstruido y probado en la PC del local
+- [ ] Python 3.12 y `.exe` reconstruido y probado en la PC del local (el `.exe` con estos cambios se construye: verificado el 28/10/2026 en una carpeta aparte; falta probarlo en la PC del local)
+- [ ] La autoridad local instalada en cada tablet del local, y la venta recorrida con la cajera desde la tablet
 - [x] Respaldo completo: foto de la base cada hora si cambió, más una al cerrar, junto al espejo de XML, CDR y certificados (`app/core/respaldo.py`)
 - [x] Ensayo de restauración en una carpeta limpia, con MINAT arrancado en un proceso aparte y comparación byte a byte: **fiel, no se perdió nada** (27 de octubre de 2026, `python -m scripts.ensayo_restauracion`, evidencia en `data/archivo/ensayos/restauracion-20261027-132242.json`). Detalle abajo
 - [ ] El mismo ensayo **sin hallazgos**: hoy arrastra los que ya tenía la instalación original (B001-1 y B001-2, dos certificados pisados por las pruebas y la nota de crédito 07-B001-1 suelta). Ver "Ensayo de restauración"
@@ -33,7 +40,8 @@ Ningún punto se marca por haber escrito código: se marca con la evidencia al l
 
 ### Operación
 
-- [ ] El negocio tiene un procedimiento de contingencia escrito: qué hace la cajera si no hay internet (sigue cobrando; MINAT reintenta) y si la PC no prende
+- [x] Procedimiento de contingencia escrito (`docs/CONTINGENCIA.md`)
+- [ ] Ese procedimiento repasado con la cajera y el dueño del local, en un simulacro
 - [ ] Contacto de soporte y horario acordados
 - [ ] Plan de reversión: cómo volver a la versión anterior (la anterior queda en GitHub Releases)
 - [ ] Autorización expresa tuya para habilitar producción en esa instalación
@@ -64,10 +72,10 @@ Lo que el ensayo encontró, y nada de esto lo causó la restauración:
 1. `python -m pytest`: cero fallas. Una prueba que falla no se marca como omitida para publicar.
 2. `python -m ruff check app tests scripts`: limpio.
 3. `python -m scripts.congelar_dependencias` y revisar el diff de `requirements-lock.txt`.
-4. Auditoría de dependencias (`pip-audit -r requirements-lock.txt`) sin avisos nuevos en paquetes de producción.
+4. Auditoría de dependencias (`pip-audit -r requirements-lock.txt`) sin avisos nuevos en paquetes de producción, y `bandit -r app scripts despliegue run.py -ll` sin hallazgos nuevos (las herramientas, en un entorno aparte).
 5. Si cambió algo del XML, la firma o el resumen: `SUNAT_ENABLE_LIVE_TESTS=true python -m scripts.pruebas_beta` con los cuatro casos aceptados.
-6. Si cambió el esquema: una migración nueva, `tests/test_migraciones.py` pasando, y una foto de la base (`python -m scripts.respaldar`) antes de aplicarla en cualquier local.
+6. Si cambió el esquema: una migración nueva que no reviente si `crear_tablas` ya agregó lo suyo, `REVISION_DEL_ESQUEMA` al día en `app/core/migracion.py` (lo vigila `tests/test_migracion_asistida.py`), `tests/test_migraciones.py` pasando, y una foto de la base (`python -m scripts.respaldar`) antes de aplicarla en cualquier local.
 7. Si cambió algo de la base, del almacén o del respaldo: `python -m scripts.ensayo_restauracion` sin fallas.
 8. Subir la versión en `pyproject.toml`, `app/core/config.py` y `despliegue/minat_instalador.iss` (`tests/test_version_visible.py` lo vigila).
-9. Si se tocó un `.js` o `.css` de la caja, subir su `?v=` para que el local no se quede con el anterior.
+9. Si se tocó un `.js` o `.css` de la caja, subir su `?v=` para que el local no se quede con el anterior. Si se regenera `app/web/consola/support.js`, repetir el cambio que apunta React a `vendor/`.
 10. Publicar con `python -m scripts.publicar_en_github` y probar la actualización en una instalación de prueba antes que en un local.

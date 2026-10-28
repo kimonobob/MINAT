@@ -24,18 +24,38 @@ Estados: **IMPLEMENTADO** (con prueba), **PENDIENTE**, **BLOQUEADO**.
 | 14 | Tokens y sesiones | En la base solo la huella de la sesión; vencen a las 8 horas sin uso | IMPLEMENTADO |
 | 15 | Acceso a archivos | La descarga de XML/CDR compone la ruta contra la carpeta del negocio; un `..` no sale de ahí | IMPLEMENTADO |
 | 16 | Auditoría | `accesos` registra quién miró o cambió cada negocio; `comprobante_eventos`, cada cambio de estado | IMPLEMENTADO |
-| 17 | Respaldos cifrados | El respaldo lleva XML, CDR, certificados y la foto de la base **sin cifrar el conjunto**. Dentro de la foto, las contraseñas y la Clave SOL siguen cifradas con la llave maestra, que no viaja. La carpeta de destino es la que protege lo demás | PENDIENTE |
+| 17 | Respaldos cifrados | La foto de la base va **cifrada** (Fernet, con una llave derivada de la maestra por HKDF). El espejo de XML y CDR no, a propósito: son los comprobantes mismos y tienen que leerse sin MINAT; los `.pfx` van protegidos por su contraseña. `revisar_produccion` avisa si la foto va sin cifrar o si el respaldo está en el mismo disco | IMPLEMENTADO (MIN-05) |
 | 18 | Recuperación ante desastres | Foto de la base cada hora, restauración que adelanta las series y ensayo automático con evidencia (ver abajo) | PROBADO LOCALMENTE |
 | 19 | Actualizaciones verificadas | Manifiesto firmado y SHA-256 por archivo | IMPLEMENTADO (depende del punto 6) |
 | 20 | Aislamiento entre negocios | Toda ruta con RUC verifica el alcance. Una cuenta de negocio recibe 404, no 403, para un RUC ajeno | IMPLEMENTADO |
 
-## Producción: tres candados
+## Producción: los candados
 
-Para emitir comprobantes reales, una instalación necesita las tres cosas a la vez. Las tres están probadas en `tests/test_ambientes.py`.
+Para emitir comprobantes reales, una instalación necesita todo esto a la vez. Está probado en `tests/test_ambientes.py` y `tests/test_licencia.py`.
 
 1. `SUNAT_ENV=produccion` escrito exactamente así (un valor desconocido no emite).
 2. `SUNAT_ALLOW_PRODUCTION=true`, puesto a propósito por quien habilita el local.
 3. `MINAT_LLAVE_MAESTRA` configurada, para que la Clave SOL no quede en claro.
+4. `MINAT_RESPALDO_RUTA` configurada (MIN-02). Sin respaldo no se gasta un número nuevo. Informar y reintentar lo ya emitido sigue funcionando, porque dejarlo sin informar sería la infracción.
+5. Licencia vigente del negocio (MIN-09). En producción se exige sin configurar nada; `MINAT_EXIGIR_LICENCIA=false` la apaga a propósito, y `revisar_produccion` lo marca.
+
+## La red del local
+
+Lo que encontró la auditoría precomercial (MIN-01): la app de escritorio escuchaba en `0.0.0.0` por HTTP y en modo desarrollo. En el wifi del local viajaban en claro la contraseña, la cookie de sesión y la llave de la caja, y `/docs` publicaba el mapa entero de la API.
+
+Ahora:
+
+- **Sin pedirlo, MINAT atiende solo a este equipo** (`127.0.0.1`). La app de escritorio arranca con `APP_ENV=production`: sin depuración y sin `/docs`.
+- **Las tablets entran solo por HTTPS** (`MINAT_RED_LOCAL=true`, puerto `MINAT_PUERTO_RED`, 8443). Cada instalación crea su propia autoridad (`data/tls/`, diez años) y un certificado del servidor para sus IP, que se rehace solo si el router le cambia la IP. La autoridad se instala una vez en cada tablet (`/api/v1/red/confianza.crt`; `COMO-CONECTAR.txt` trae los pasos y la huella SHA-256 para comprobarla). Las llaves privadas van cifradas con la llave maestra y no viajan en el respaldo: una PC restaurada crea su autoridad y las tablets la vuelven a instalar.
+- **Fuera de desarrollo, HTTP plano solo desde este mismo equipo.** Una petición HTTP que llega de otra IP recibe 403, aunque alguien abra el puerto a mano. Detrás de un proxy declarado (`APP_PROXY`), vale el esquema que el proxy informa.
+- **La cookie de sesión lleva `Secure`**, salvo en la ventana de esta misma PC (HTTP a `127.0.0.1`, que no sale de la máquina).
+- `run.py` se niega a arrancar con HTTP en `0.0.0.0` fuera de desarrollo y sin proxy. Antes avisaba y arrancaba igual.
+
+Probado en `tests/test_red_segura.py` y, de punta a punta, con el servidor de verdad: HTTPS por la IP de la red valida contra la autoridad local, sin ella la conexión se rechaza, y por HTTP en la IP de la red nadie escucha.
+
+## La constancia es del comprobante
+
+Una constancia (CDR) solo se anota si nombra el mismo RUC, serie y número que el comprobante, y el mismo tipo cuando el nombre del XML lo trae (MIN-04, MIN-07). Vale en el primer envío, en el reintento y en el ticket del resumen diario, que además solo se consulta si es de un resumen que envió ese negocio. Una constancia que no corresponde deja el comprobante pendiente: lo peor que pasa es esperar a la de verdad. Probado en `tests/test_identidad_cdr.py` y `tests/test_ciclo_resumen.py`.
 
 ## La llave de firma de MINAT
 
@@ -59,9 +79,9 @@ No se movió ni se tocó tu llave: es una decisión tuya, y hacerlo a medias dej
 
 ## El respaldo y la llave maestra
 
-La foto de la base (`MINAT_RESPALDO_RUTA/base/`) lleva los secretos como están en la base: la contraseña de cada certificado, la Clave SOL y las llaves de las cajas, **cifradas con la llave maestra**. La llave no va en el respaldo, a propósito: un respaldo que se filtra no tiene que traer con qué abrirlo.
+La foto de la base (`MINAT_RESPALDO_RUTA/base/*.db.gz.cifrado`) va **cifrada entera** con una llave que sale de la maestra (HKDF; no es la maestra misma). Adentro, además, la contraseña de cada certificado, la Clave SOL y las llaves de las cajas siguen cifradas con la maestra. La llave no va en el respaldo, a propósito: un respaldo que se filtra no tiene que traer con qué abrirlo.
 
-La consecuencia hay que saberla antes del desastre, no después: **sin la llave maestra original, lo restaurado no firma.** Habría que volver a cargar el certificado y la Clave SOL de cada negocio. La restauración y el ensayo lo comprueban y lo dicen ("no abre con la llave maestra"), sin mostrar nunca un secreto.
+La consecuencia hay que saberla antes del desastre, no después: **sin la llave maestra original, la foto de la base no se abre.** No se recupera la numeración, ni los negocios, ni las cuentas; solo queda el espejo de XML y CDR, que va sin cifrar. La restauración lo dice ("la foto está cifrada con otra llave maestra") sin mostrar nunca un secreto. `MINAT_RESPALDO_CIFRADO=false` vuelve a la foto sin cifrar: es una decisión de quien opera, no un arreglo.
 
 En el `.exe`, MINAT genera la llave sola la primera vez y la guarda en `MINAT-datos/.env`. El dueño ni sabe que existe. Por eso, al instalar cada local:
 
@@ -77,13 +97,17 @@ Se corrigieron dos problemas que hacían que las pruebas tocaran datos reales:
 - **Escribían en `storage/` del proyecto y en el respaldo**: sobrescribieron XML de beta. Ahora `conftest.almacen_aislado` usa una carpeta temporal. Se verificó que la suite completa no toca ninguno de los 57 archivos reales.
 - **Cifraban con la llave maestra del `.env`**: ahora `conftest.llave_maestra_de_prueba` fija una llave de prueba.
 
-## Dependencias
+## Dependencias y análisis
 
-- Revisadas con `pip-audit` el 27 de octubre de 2026.
-- `certifi` actualizado (lo usa la conexión TLS con SUNAT).
-- `pillow` (solo desarrollo) queda pendiente: su versión corregida no existe para Python 3.10.
+Revisión del 28 de octubre de 2026 (MIN-11), con las herramientas en un entorno aparte para no tocar el del proyecto:
+
+- **`pip-audit` sobre `requirements-lock.txt`**: ningún aviso en los paquetes que corren en el servidor o en el `.exe`. `setuptools` pasó de 65.5.0 a 84.2.1 (9 avisos, todos en su código para instalar paquetes) y se comprobó que el `.exe` se sigue construyendo. Quedan 38 avisos de `pillow`, que es solo de desarrollo (la prueba del QR y el ícono): la 13.0 que los corrige no existe para Python 3.10 y se actualiza junto con Python.
+- **`bandit`** sobre `app`, `scripts`, `despliegue` y `run.py`: 0 de severidad alta y 0 media (las 8 que marcaba están justificadas en el código con `# nosec` y su motivo), 26 bajas (subprocess, asserts).
+- **Secretos en el historial de git** (26 commits, todas las ramas): nunca entró un `.pfx`, un `.pem` ni un `.env`, ni una llave de administración, llave maestra, Clave SOL o token. Las dos coincidencias son texto de este documento y un script que imprime una variable.
 - `pypdf` está instalado pero MINAT no lo usa; se recomienda desinstalarlo.
 - Las versiones exactas probadas están en `requirements-lock.txt` (se regenera con `python -m scripts.congelar_dependencias`).
+
+No es una prueba de penetración ni una certificación OWASP ASVS: es lo que se puede comprobar con herramientas sobre el código.
 
 ## Qué hacer si se sospecha una filtración
 

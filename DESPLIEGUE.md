@@ -54,13 +54,41 @@ En el `.env`:
 
 ```ini
 APP_ENV=production
-APP_HOST=127.0.0.1          # solo esta máquina; nadie entra de fuera
+APP_HOST=127.0.0.1          # esta máquina; las tablets entran por HTTPS (abajo)
 SUNAT_ENV=produccion        # beta mientras pruebas
 
 MINAT_ADMIN_KEY=<genera una>
-MINAT_RESPALDO_RUTA=C:/Users/<usuario>/OneDrive/MINAT-respaldo
+MINAT_RESPALDO_RUTA=C:/Users/<usuario>/OneDrive/MINAT-respaldo   # obligatorio en producción
 MINAT_POS_RUTA=C:/ruta/al/sistema-del-local     # si sirves su POS
+MINAT_RED_LOCAL=true        # solo si hay tablets o celulares en el local
 ```
+
+La app de escritorio (`MINAT.exe`) ya arranca con `APP_ENV=production` sin
+configurar nada.
+
+### Tablets y celulares del local
+
+Por defecto MINAT atiende solo a la PC donde corre. Si el local usa tablets
+para la caja o los mozos, `MINAT_RED_LOCAL=true` abre una segunda puerta,
+**solo por HTTPS** en el puerto 8443 (`MINAT_PUERTO_RED`), con un certificado
+propio de esa instalación. Por HTTP plano, la contraseña y la llave de la
+caja viajarían en claro por el wifi: fuera de desarrollo, MINAT ya no lo
+acepta desde otro equipo.
+
+Al arrancar, MINAT deja en `COMO-CONECTAR.txt` las direcciones y los pasos.
+En cada tablet, **una sola vez**:
+
+1. Abrir `https://<IP de la PC>:8443/api/v1/red/confianza.crt` (el navegador
+   avisa esa vez: Avanzado > Continuar).
+2. Instalarlo como certificado de autoridad (CA). En Android: Ajustes >
+   Seguridad > Cifrado y credenciales > Instalar un certificado > Certificado
+   de CA. En iPhone o iPad: instalar el perfil y luego Ajustes > General >
+   Información > Confianza de certificados.
+3. Comprobar que la huella SHA-256 coincide con la de `COMO-CONECTAR.txt`.
+
+Si el router le cambia la IP a la PC, MINAT rehace su certificado solo y las
+tablets no se enteran. Si la PC se reemplaza (o se restaura en otra), hay que
+repetir los pasos en cada tablet: la autoridad nueva es otra.
 
 Genera la llave de administración:
 
@@ -187,8 +215,14 @@ python -m scripts.revisar_produccion
 ```
 
 Revisa la instalación, no el código: ambiente, exposición a la red, cifrado,
-respaldo escribible, certificados por vencer, comprobantes que no llegaron a
-SUNAT y boletas fuera de plazo. Devuelve error si hay algo grave.
+respaldo escribible y fuera de este disco, licencias, certificados por vencer,
+comprobantes que no llegaron a SUNAT, y boletas y facturas fuera de plazo.
+Devuelve error si hay algo grave.
+
+En producción, además de los candados (`SUNAT_ENV=produccion`,
+`SUNAT_ALLOW_PRODUCTION=true` y la llave maestra), MINAT no gasta un número
+sin **respaldo configurado** ni sin **licencia vigente** del negocio. Lo ya
+emitido se sigue informando y reintentando igual.
 
 Cuando salga limpio, **emite una sola boleta real de una venta chica** y
 búscala en la consulta pública de comprobantes de SUNAT. Si aparece, el
@@ -204,7 +238,7 @@ circuito está cerrado. Recién entonces, el resto del día.
 | Cada mañana | Mirar las alertas del panel. Si nadie las mira, no avisan nada. |
 | Cada mes | `revisar_produccion`, sobre todo por el vencimiento del certificado. |
 | Cada tres meses | `python -m scripts.ensayo_restauracion`: un respaldo que nunca se restauró es una esperanza. |
-| Antes de un cambio | `pytest`. Son más de 800 pruebas y tardan unos minutos. |
+| Antes de un cambio | `pytest`. Son más de 900 pruebas y tardan unos minutos. |
 
 Con varios locales, el tablero de `/central/` los muestra todos y ordena por
 quién necesita atención.
@@ -229,9 +263,19 @@ python -m scripts.respaldar            # foto ahora, revisando el espejo a fondo
 python -m scripts.respaldar --listar
 ```
 
-**La llave maestra no va en el respaldo.** Guárdala aparte al instalar cada
-local (ver `docs/SEGURIDAD.md`): sin ella, lo restaurado no abre la
-contraseña del certificado ni la Clave SOL.
+**La foto de la base va cifrada, y la llave maestra no va en el respaldo.**
+Guárdala aparte al instalar cada local (ver `docs/SEGURIDAD.md`): **sin ella
+la foto de la base no se abre**, y con ella se van la numeración, los negocios
+y las cuentas. El espejo de XML y CDR va sin cifrar.
+
+### Al actualizar MINAT
+
+La base se pone al día sola al arrancar (`app/core/migracion.py`): primero
+deja una copia en `data/archivo/antes-de-actualizar-*.db`, después aplica lo
+que falte y comprueba que quedó completa e íntegra. Si algo falla, vuelve a
+poner la copia y no arranca: el error queda en `arranque.log`. En PostgreSQL
+no se migra solo; ahí se corre `python -m scripts.actualizar --aplicar`
+después de un respaldo.
 
 ### Si el equipo del local se pierde
 
