@@ -1,6 +1,10 @@
 fastapi>=0.115.0
 uvicorn[standard]>=0.30.0
 sqlalchemy>=2.0.30
+# Las migraciones de la base (migraciones/). MINAT las aplica solo al arrancar
+# (app/core/migracion.py) y el .exe las lleva adentro: sin alembic, una base
+# atrasada no arranca. Faltaba acá: estaba instalado a mano en el desarrollo.
+alembic>=1.13
 # Driver de PostgreSQL. En SQLite no se usa; hace falta cuando un servidor
 # atiende a varios negocios y SQLite deja de alcanzar.
 psycopg[binary]>=3.2

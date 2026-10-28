@@ -90,11 +90,15 @@ def main() -> None:
 
     # En producción, lo que no puede faltar (app/core/preparacion.py). Fuera
     # de producción no bloquea nada.
-    from app.core.preparacion import bloqueos_de_arranque
+    from app.core.database import motor
+    from app.core.preparacion import bloqueo_de_ambiente, bloqueos_de_arranque
 
     bloqueos = bloqueos_de_arranque()
+    mezcla = bloqueo_de_ambiente(motor)
+    if mezcla:
+        bloqueos.append(mezcla)
     if bloqueos:
-        print("ERROR: MINAT no está listo para atender en producción:", file=sys.stderr)
+        print("ERROR: MINAT no está listo para atender:", file=sys.stderr)
         for bloqueo in bloqueos:
             print(f"  - {bloqueo.como_texto()}", file=sys.stderr)
         raise SystemExit(1)

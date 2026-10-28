@@ -66,9 +66,10 @@ def registrar_modelos() -> None:
         modelos,
         padron,
         resumenes,
+        salon,
         ticket,
     )
-    from app.tributacion import cambio  # noqa: F401
+    from app.tributacion import ambiente, cambio  # noqa: F401
 
 
 def crear_tablas(en: Engine | None = None) -> None:

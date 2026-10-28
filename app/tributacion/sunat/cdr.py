@@ -107,6 +107,67 @@ def fallo_definitivo(codigo: str | int) -> bool:
     return tipo in (TipoRespuesta.EXCEPCION_CONTRIBUYENTE, TipoRespuesta.RECHAZO)
 
 
+# Excepciones de SUNAT (0100-0999) que no se arreglan solas. La mayoría son
+# su sistema ocupado y se reintentan; estas hablan del usuario SOL o del
+# archivo, y reenviar cada pocos minutos daría lo mismo. Con la clave mal,
+# además, cada reenvío es un ingreso fallido que puede trabar al usuario SOL.
+# El comprobante sigue pendiente (no fue informado), pero el reintento
+# automático lo deja quieto hasta que alguien corrija y apriete "Reintentar".
+# Un código que no está acá se sigue reintentando solo: con el plazo
+# corriendo, insistir de más es menos grave que dejar de insistir.
+CREDENCIALES_SOL = frozenset(
+    {
+        "0101",  # el encabezado de seguridad es incorrecto
+        "0102",  # usuario o contraseña incorrectos
+        "0103",  # el usuario no existe
+        "0104",  # la clave es incorrecta
+        "0105",  # el usuario no está activo
+        "0106",  # el usuario no es válido
+        "0111",  # no tiene el perfil para enviar comprobantes electrónicos
+        "0112",  # el usuario debe ser secundario
+        "0113",  # el usuario no está afiliado a factura electrónica
+        "0154",  # el RUC del archivo no es el del usuario
+    }
+)
+ARCHIVO_ILEGIBLE = frozenset(
+    {
+        "0151",  # el nombre del ZIP es incorrecto
+        "0152",  # un resumen no se manda por este método
+        "0153",  # un lote no se manda por este método
+        "0155",  # el ZIP está vacío
+        "0156",  # el ZIP está corrupto
+        "0157",  # el ZIP no tiene comprobantes
+        "0158",  # el ZIP tiene demasiados comprobantes
+        "0159",  # el nombre del XML es incorrecto
+        "0160",  # el XML está vacío
+        "0161",  # el nombre del XML no coincide con el del ZIP
+        "0300",  # no se encontró la raíz del XML
+        "0301",  # la raíz del XML no está definida
+        "0302",  # el tipo de comprobante no está registrado
+        "0305",  # SUNAT no puede procesar el XML
+        "0306",  # SUNAT no puede leer (parsear) el XML
+    }
+)
+
+
+def _cuatro_cifras(codigo: str | int | None) -> str | None:
+    if codigo is None:
+        return None
+    texto = str(codigo).strip()
+    return texto.zfill(4) if texto.isdigit() else texto
+
+
+def requiere_revision(codigo: str | int | None) -> bool:
+    """Si un pendiente con este código necesita que alguien corrija algo antes de reenviarlo."""
+    texto = _cuatro_cifras(codigo)
+    return texto in CREDENCIALES_SOL or texto in ARCHIVO_ILEGIBLE
+
+
+def es_de_credenciales(codigo: str | int | None) -> bool:
+    """Si SUNAT rechazó al usuario SOL: vale para todo el negocio, no para un comprobante."""
+    return _cuatro_cifras(codigo) in CREDENCIALES_SOL
+
+
 @dataclass(frozen=True)
 class Observacion:
     """Advertencia que no invalida el comprobante (código 4000 en adelante)."""
@@ -300,6 +361,8 @@ def discrepancia_de_resumen(
 
 
 __all__ = [
+    "ARCHIVO_ILEGIBLE",
+    "CREDENCIALES_SOL",
     "ConstanciaRecepcion",
     "ErrorDeCDR",
     "EstadoComprobante",
@@ -308,6 +371,8 @@ __all__ = [
     "clasificar",
     "discrepancia_de_comprobante",
     "discrepancia_de_resumen",
+    "es_de_credenciales",
     "fallo_definitivo",
     "leer_cdr",
+    "requiere_revision",
 ]

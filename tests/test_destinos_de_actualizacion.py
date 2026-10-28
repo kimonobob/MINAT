@@ -131,3 +131,30 @@ def test_en_produccion_la_consola_no_acepta_la_red_del_local(admin, sesion, monk
 
     assert r.status_code == 400
     assert "GitHub" in r.json()["detail"]
+
+
+# --- volver atrás --------------------------------------------------------------
+
+
+def test_al_cambiar_el_motor_la_version_anterior_queda_al_lado(tmp_path, monkeypatch):
+    """Sin la versión anterior no hay plan de reversión: el .bat la guarda antes de cambiar."""
+    monkeypatch.setattr(actualizacion, "_bajar_verificado", lambda url, sha: b"motor nuevo")
+    act = actualizacion.Actualizacion(
+        version="1.0.0",
+        notas="",
+        hay_interfaz=False,
+        hay_motor=True,
+        url_interfaz=None,
+        sha_interfaz=None,
+        url_motor="https://8.8.8.8/MINAT.exe",
+        sha_motor="x",
+    )
+    exe = tmp_path / "MINAT.exe"
+    exe.write_bytes(b"motor actual")
+
+    bat = actualizacion.preparar_motor(act, exe).read_text(encoding="utf-8")
+
+    guardar = bat.index('copy /Y "MINAT.exe" "MINAT-anterior.exe"')
+    cambiar = bat.index('move /Y "MINAT-nuevo.exe" "MINAT.exe"')
+    assert guardar < cambiar, "primero se guarda la que estaba"
+    assert (tmp_path / "MINAT-nuevo.exe").read_bytes() == b"motor nuevo"

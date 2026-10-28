@@ -34,10 +34,11 @@ from sqlalchemy.orm import Mapped, Session, mapped_column, relationship
 from app.core.database import Base
 from app.negocios.modelos import Negocio
 from app.tributacion.domain.comprobante import ComprobanteCalculado
-from app.tributacion.domain.enums import TipoComprobante
+from app.tributacion.domain.enums import Moneda, TipoComprobante
 from app.tributacion.domain.resumen import ResumenDiario
 from app.tributacion.domain.tiempo import ahora_peru_naive
-from app.tributacion.sunat.cdr import ConstanciaRecepcion, EstadoComprobante
+from app.tributacion.sunat.cdr import ConstanciaRecepcion, EstadoComprobante, requiere_revision
+from app.tributacion.sunat.numero_letras import monto_en_letras
 
 IMPORTE = Numeric(14, 2)
 
@@ -158,6 +159,18 @@ class ComprobanteEmitido(Base):
     def aceptado(self) -> bool:
         return self.estado != EstadoComprobante.RECHAZADO.value
 
+    @property
+    def requiere_revision(self) -> bool:
+        """Pendiente con una respuesta de SUNAT que reenviarlo solo no arregla.
+
+        No es un estado aparte a propósito: sigue sin informar, igual que
+        cualquier pendiente, y los plazos y el resumen lo tratan como tal.
+        Lo único que cambia es que el reintento automático no lo toca.
+        """
+        return self.estado == EstadoComprobante.PENDIENTE.value and requiere_revision(
+            self.codigo_sunat
+        )
+
     def como_dict(self) -> dict:
         """Forma en que lo consume el panel."""
         return {
@@ -184,8 +197,12 @@ class ComprobanteEmitido(Base):
                 "igv": f"{self.total_igv:.2f}",
                 "importe_total": f"{self.importe_total:.2f}",
             },
+            # Con la misma función que el ticket impreso: la consola no
+            # calcula nada que el comprobante diga distinto.
+            "en_letras": monto_en_letras(self.importe_total, Moneda(self.moneda)),
             "estado": self.estado,
             "aceptado": self.aceptado,
+            "requiere_revision": self.requiere_revision,
             "codigo_sunat": self.codigo_sunat,
             "descripcion_sunat": self.descripcion_sunat,
             "items": self.items,

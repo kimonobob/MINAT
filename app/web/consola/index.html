@@ -937,11 +937,42 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--activo);outline-
                       <div style="margin-top:8px;border:1px solid var(--jade);border-radius:9px;padding:9px 11px;background:var(--jade-tenue)">
                         <div style="font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--jade)">Llave nueva · se muestra una sola vez</div>
                         <div style="display:flex;gap:8px;align-items:center;margin-top:5px">
-                          <div style="flex:1;min-width:0;font-family:'Poppins',sans-serif;font-size:12.5px;color:var(--lana);word-break:break-all">{{ adminLlaveNueva }}</div>
+                          <div style="flex:1;min-width:0;font-family:'Poppins',sans-serif;font-size:12.5px;color:var(--cordel);word-break:break-all">{{ adminLlaveNueva }}</div>
                           <button onClick="{{ copiarLlaveNueva }}" style="flex:none;padding:6px 11px;border:0;border-radius:7px;background:var(--jade);color:var(--lana);font-size:11.5px;font-weight:600;cursor:pointer">{{ llaveNuevaLabel }}</button>
                         </div>
                         <div style="font-size:11px;color:var(--jade);margin-top:6px;line-height:1.5">La anterior dejó de servir. Ábrele la caja al negocio desde aquí para reconectarla, o cárgala donde emita.</div>
                       </div>
+                    </sc-if>
+                  </div>
+
+                  <!-- Equipos del salón: las tablets, el monitor de cocina y
+                       la caja que comparten los pedidos por MINAT, en el
+                       local. Cada uno se enlaza una vez con un código. -->
+                  <div style="border-top:1px solid var(--linea);padding-top:13px">
+                    <div style="font-size:12.5px;font-weight:600">Equipos del salón</div>
+                    <div style="font-size:11.5px;line-height:1.5;color:var(--tinta3);margin-top:2px">Las tablets, el monitor de cocina y la caja que comparten los pedidos. Cada uno se enlaza una vez con un código; si uno se pierde, se le quita el permiso aquí.</div>
+                    <sc-for list="{{ equiposSalon }}" as="q" hint-placeholder-count="2">
+                      <div style="display:flex;align-items:center;gap:8px;margin-top:8px;padding:7px 10px;border:1px solid var(--linea);border-radius:8px">
+                        <div style="flex:1;min-width:0">
+                          <div style="font-size:12.5px">{{ q.nombre }}</div>
+                          <div style="font-size:11px;color:var(--tinta3);margin-top:1px">{{ q.detalle }}</div>
+                        </div>
+                        <button onClick="{{ q.quitar }}" style="flex:none;padding:5px 10px;border:1px solid var(--cochinilla);border-radius:7px;background:var(--papel);color:var(--cochinilla);font-size:11.5px;font-weight:600;cursor:pointer">Quitar</button>
+                      </div>
+                    </sc-for>
+                    <div style="display:flex;gap:8px;margin-top:9px;flex-wrap:wrap">
+                      <input value="{{ equipoNombre }}" onInput="{{ setEquipoNombre }}" placeholder="Nombre del equipo, como Tablet del mozo" style="flex:1;min-width:180px;padding:7px 10px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-size:12.5px;font-family:'Poppins',sans-serif" />
+                      <button onClick="{{ pedirCodigoEquipo }}" style="flex:none;padding:7px 13px;border:1px solid var(--jade);border-radius:8px;background:var(--jade-tenue);color:var(--jade);font-size:12px;font-weight:600;cursor:pointer">Dar código</button>
+                    </div>
+                    <sc-if value="{{ equipoCodigoVisible }}" hint-placeholder-val="{{ false }}">
+                      <div style="margin-top:8px;border:1px solid var(--jade);border-radius:9px;padding:9px 11px;background:var(--jade-tenue)">
+                        <div style="font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--jade)">Código para {{ equipoCodigoPara }} · vale una vez, 15 minutos</div>
+                        <div style="font-family:'Poppins',sans-serif;font-size:22px;font-weight:600;letter-spacing:0.14em;color:var(--cordel);margin-top:4px">{{ equipoCodigo }}</div>
+                        <div style="font-size:11px;color:var(--jade);margin-top:4px;line-height:1.5">En el equipo, abrir el sistema del local y escribirlo en la portada, donde dice "Enlazar este equipo".</div>
+                      </div>
+                    </sc-if>
+                    <sc-if value="{{ equipoError }}" hint-placeholder-val="{{ false }}">
+                      <div style="margin-top:8px;padding:8px 11px;background:var(--papel);border:1px solid var(--cochinilla);border-radius:8px;color:var(--cochinilla);font-size:12px">{{ equipoError }}</div>
                     </sc-if>
                   </div>
                 </div>
@@ -977,7 +1008,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--activo);outline-
                         <div style="border:1px solid var(--linea);border-radius:9px;padding:9px 11px">
                           <div style="font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--tinta3)">Llave de la caja</div>
                           <div style="display:flex;gap:8px;align-items:center;margin-top:5px">
-                            <div style="flex:1;min-width:0;font-family:'Poppins',sans-serif;font-size:12.5px;color:var(--lana);word-break:break-all">{{ sec.llave }}</div>
+                            <div style="flex:1;min-width:0;font-family:'Poppins',sans-serif;font-size:12.5px;color:var(--cordel);word-break:break-all">{{ sec.llave }}</div>
                             <button onClick="{{ sec.copiarLlave }}" style="flex:none;padding:6px 11px;border:0;border-radius:7px;background:var(--jade);color:var(--lana);font-size:11.5px;font-weight:600;cursor:pointer">{{ sec.llaveLabel }}</button>
                           </div>
                         </div>
@@ -1185,7 +1216,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--activo);outline-
                       <span></span><span style="background:var(--papel)"></span><span></span><span style="background:var(--papel)"></span><span></span>
                       <span style="background:var(--papel)"></span><span></span><span style="background:var(--papel)"></span><span></span><span style="background:var(--papel)"></span>
                     </div>
-                    <div style="font-size:11.5px;line-height:1.5;color:var(--tinta3);max-width:18ch">El cliente verifica con este código</div>
+                    <div style="font-size:11.5px;line-height:1.5;color:var(--tinta3);max-width:18ch">El QR para verificarlo va impreso en el ticket</div>
                   </div>
                 </div>
                 <div style="width:100%;max-width:290px;display:flex;flex-direction:column;gap:6px">
@@ -1239,7 +1270,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--activo);outline-
                       <div style="font-family:'Poppins',sans-serif;font-size:10.5px;color:var(--tinta3);margin-top:6px">{{ c.obsCodigo }}</div>
                     </div>
                   </sc-if>
-                  <sc-if value="{{ c.esRechazado }}" hint-placeholder-val="{{ false }}">
+                  <sc-if value="{{ c.hayPasos }}" hint-placeholder-val="{{ false }}">
                     <div style="border:1px solid var(--linea);border-left:1px solid var(--cochinilla);border-radius:8px;padding:11px 12px">
                       <div style="font-size:12.5px;font-weight:600">Qué hacer</div>
                       <ol style="margin:6px 0 0;padding-left:18px;font-size:12.5px;line-height:1.7;color:var(--tinta2)">
@@ -1807,7 +1838,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--activo);outline-
                 <div style="font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--jade)">Paquete listo</div>
                 <sc-if value="{{ tnArchivoVisible }}" hint-placeholder-val="{{ true }}">
                   <div style="font-size:12.5px;color:var(--tinta2);line-height:1.6;margin-top:6px">Se guardó como archivo. <b>Mándale este archivo al negocio</b> (WhatsApp, USB) y que lo cargue al abrir MINAT:</div>
-                  <div style="font-family:'Poppins',sans-serif;font-size:11.5px;color:var(--lana);word-break:break-all;margin-top:5px;background:var(--papel);border-radius:7px;padding:8px 10px">{{ tnArchivo }}</div>
+                  <div style="font-family:'Poppins',sans-serif;font-size:11.5px;color:var(--cordel);word-break:break-all;margin-top:5px;background:var(--papel);border-radius:7px;padding:8px 10px">{{ tnArchivo }}</div>
                 </sc-if>
                 <div style="font-size:11.5px;color:var(--jade);margin-top:9px">O si prefieres, copia el código y que lo peguen:</div>
                 <div style="font-family:'Poppins',sans-serif;font-size:10.5px;color:var(--tinta3);word-break:break-all;margin-top:4px;max-height:70px;overflow:auto;line-height:1.4">{{ tnCodigo }}</div>
@@ -1835,7 +1866,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--activo);outline-
             <sc-if value="{{ tCodigoActVisible }}" hint-placeholder-val="{{ false }}">
               <div style="margin-top:14px;border:1px solid var(--jade);border-radius:10px;background:var(--jade-tenue);padding:12px 14px">
                 <div style="font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--jade)">Código - pásalo a la persona</div>
-                <div style="font-family:'Poppins',sans-serif;font-size:11px;color:var(--lana);word-break:break-all;margin-top:6px;line-height:1.5">{{ tCodigoAct }}</div>
+                <div style="font-family:'Poppins',sans-serif;font-size:11px;color:var(--cordel);word-break:break-all;margin-top:6px;line-height:1.5">{{ tCodigoAct }}</div>
                 <button onClick="{{ copiarCodigoAct }}" style="margin-top:10px;padding:7px 13px;border:0;border-radius:7px;background:var(--jade);color:var(--lana);font-size:12px;font-weight:600;cursor:pointer">{{ tActLabel }}</button>
               </div>
             </sc-if>
@@ -1858,7 +1889,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--activo);outline-
             <sc-if value="{{ tCodigoLicVisible }}" hint-placeholder-val="{{ false }}">
               <div style="margin-top:14px;border:1px solid var(--jade);border-radius:10px;background:var(--jade-tenue);padding:12px 14px">
                 <div style="font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:var(--jade)">Código de licencia</div>
-                <div style="font-family:'Poppins',sans-serif;font-size:11px;color:var(--lana);word-break:break-all;margin-top:6px;line-height:1.5">{{ tCodigoLic }}</div>
+                <div style="font-family:'Poppins',sans-serif;font-size:11px;color:var(--cordel);word-break:break-all;margin-top:6px;line-height:1.5">{{ tCodigoLic }}</div>
                 <button onClick="{{ copiarCodigoLic }}" style="margin-top:10px;padding:7px 13px;border:0;border-radius:7px;background:var(--jade);color:var(--lana);font-size:12px;font-weight:600;cursor:pointer">{{ tLicLabel }}</button>
               </div>
             </sc-if>
@@ -2276,8 +2307,10 @@ class Component extends DCLogic {
       admin: { certB64: '', certNombre: '', certPass: '', solUsuario: '', solPassword: '' },
       adminCertMsg: null, adminCertError: null, adminSolMsg: null, adminSolError: null,
       adminLlaveNueva: null, adminRotarConfirm: false,
-      licenciaToken: '', licenciaMsg: null, licenciaError: null });
+      licenciaToken: '', licenciaMsg: null, licenciaError: null,
+      equipos: [], equipoNombre: '', equipoCodigo: null, equipoError: null });
     this.cargarCatalogo();
+    this.cargarEquipos(ruc);
     this.traer('/negocios/' + ruc, this.pedirLlave()).then(d => {
       // Si mientras cargaba se abrio otro negocio, esta respuesta ya no es
       // de nadie: pintarla seria ensenar el negocio equivocado.
@@ -2485,6 +2518,41 @@ class Component extends DCLogic {
     })).then(d => {
       this.setState({ adminRotando: false, adminRotarConfirm: false, adminLlaveNueva: d.llave });
     }).catch(e => this.setState({ adminRotando: false, adminRotarConfirm: false, fallo: e.message }));
+  }
+
+  /* --- Equipos del salón ------------------------------------------------
+     Las tablets, el monitor de cocina y la caja comparten los pedidos por
+     MINAT. Cada uno se enlaza una vez con un código que se da acá; si una
+     tablet se pierde, se le quita el permiso y su llave deja de servir. */
+  cargarEquipos(ruc) {
+    this.traer('/negocios/' + ruc + '/equipos', this.pedirLlave()).then(d => {
+      if (this.state.negocioId === ruc) this.setState({ equipos: d.equipos || [] });
+    }).catch(() => {});
+  }
+
+  pedirCodigoEquipo(ruc) {
+    const nombre = (this.state.equipoNombre || '').trim();
+    if (!nombre) { this.setState({ equipoError: 'Ponle un nombre al equipo, como "Tablet del mozo".' }); return; }
+    this.setState({ equipoError: null, equipoCodigo: null });
+    fetch(this.API + '/negocios/' + ruc + '/equipos', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ nombre })
+    }).then(r => r.json().then(d => {
+      if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'No se pudo dar el código.');
+      return d;
+    })).then(d => {
+      this.setState({ equipoCodigo: { codigo: d.codigo, para: d.equipo.nombre }, equipoNombre: '' });
+      this.cargarEquipos(ruc);
+    }).catch(e => this.setState({ equipoError: e.message }));
+  }
+
+  quitarEquipo(ruc, id) {
+    fetch(this.API + '/negocios/' + ruc + '/equipos/' + id, { method: 'DELETE' })
+      .then(r => r.json().then(d => {
+        if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'No se pudo quitar.');
+        return d;
+      }))
+      .then(() => this.cargarEquipos(ruc))
+      .catch(e => this.setState({ equipoError: e.message }));
   }
 
   /* Pega el código de licencia que recibió el negocio al pagar. */
@@ -3650,6 +3718,14 @@ class Component extends DCLogic {
       codigo: c.codigo_sunat || '',
       descripcion: c.descripcion_sunat || '',
       observaciones: (c.observaciones || []).length,
+      /* Lo que la ficha muestra tal cual vino de MINAT: las líneas, las
+         observaciones, la huella de la firma y el importe en letras que
+         también lleva el ticket. Antes la ficha los inventaba. */
+      listaObservaciones: c.observaciones || [],
+      items: c.items || [],
+      hash: c.hash_firma || '',
+      enLetras: c.en_letras || '',
+      revisar: !!c.requiere_revision,
       hora: (c.emitido_en || '').slice(11, 16),
       resumenDiario: c.resumen_diario || null,
       resumenTicket: c.resumen_ticket || null,
@@ -3780,83 +3856,92 @@ class Component extends DCLogic {
       marcoColor: r.estado === 'rechazado' ? 'var(--cochinilla)' : 'var(--linea)',
       esAceptado: e.esAceptado, esCamino: e.esCamino, esRechazado: e.esRechazado, esEmitido: e.esEmitido,
       tieneObs: r.estado === 'observado', pasos: [],
-      hash: '3f9a7c21e0b48d', respondio: r.hora, codigo: '0 · aceptada',
-      obsTexto: 'Una unidad de medida no está escrita como SUNAT la espera. Conviene corregir el catálogo del negocio; el comprobante ya quedó registrado.',
-      obsCodigo: 'aviso 4252 · @listName'
+      hash: r.hash || 'sin firma registrada', respondio: r.hora,
+      codigo: r.codigo ? 'código ' + r.codigo : 'sin respuesta',
+      obsTexto: (r.listaObservaciones || []).map(o => o.descripcion || '').filter(Boolean).join(' · '),
+      obsCodigo: (r.listaObservaciones || []).map(o => o.codigo ? 'aviso ' + o.codigo : '').filter(Boolean).join(' · ')
     };
+    /* Lo que contestó SUNAT, con sus palabras. */
+    const dijo = r.descripcion ? '"' + r.descripcion + '"' : '';
 
-    const meses = { aceptado: 'Nudo hecho. Ya no se discute.', observado: 'Nudo hecho, con observaciones.', camino: 'En camino. Viajó, sin respuesta todavía.', rechazado: 'Cuerda cortada. No existió como comprobante.', emitido: 'Cuerda suelta. El folio se gastó, nada más.' };
+    const meses = { aceptado: 'Nudo hecho. Ya no se discute.', observado: 'Nudo hecho, con observaciones.', camino: 'En camino. Todavía sin constancia de SUNAT.', rechazado: 'Cuerda cortada. No existió como comprobante.', emitido: 'Cuerda suelta. El folio se gastó, nada más.' };
     c.estadoTitulo = meses[r.estado];
 
-    if (r.estado === 'aceptado') {
+    if (r.revisar) {
+      /* Pendiente con una respuesta que reenviar solo no arregla (el
+         usuario SOL o el archivo): MINAT lo deja quieto hasta que alguien
+         corrija. Va antes que el resto porque es lo que hay que hacer. */
+      c.estadoTitulo = 'Cuerda suelta. Espera que alguien la revise.';
+      c.estadoTexto = 'El folio se gastó y el comprobante sigue sin informar. SUNAT no lo recibe así, y reenviarlo solo daría lo mismo: MINAT no lo reintenta hasta que alguien corrija la causa.';
+      c.constancia = dijo || 'SUNAT no lo recibió.';
+      c.respondio = '—';
+      c.pasos = [
+        { t: 'Si SUNAT habla del usuario o la clave: revisar la Clave SOL del negocio (usuario secundario con permiso de emisión).' },
+        { t: 'Si habla del archivo: avisar a soporte.' },
+        { t: 'Ya corregido, apretar Reintentar en Alertas: sale el mismo archivo, con el mismo número.' }
+      ];
+    } else if (r.estado === 'aceptado') {
       c.estadoTexto = 'SUNAT lo registró. No hay nada más que hacer con este comprobante.';
-      c.constancia = '"La ' + (r.tipo === 'Nota' ? 'Nota de Credito' : r.tipo) + ' numero ' + r.folio + ', ha sido aceptada"';
+      c.constancia = dijo || 'Aceptado por SUNAT.';
     } else if (r.estado === 'observado') {
       c.estadoTexto = 'Está aceptado y registrado. Las observaciones son otra conversación: no hay que reemitir.';
-      c.constancia = '"La Boleta numero ' + r.folio + ', ha sido aceptada" — con observaciones';
-      c.codigo = '0 · aceptada con observaciones';
-    } else if (r.estado === 'camino') {
-      c.estadoTexto = 'Se envió y SUNAT nos dio el número de trámite. La respuesta suele llegar en minutos; el comprobante ya es válido para el cliente.';
-      c.constancia = r.resumenDiario
-        ? 'Enviado en el resumen diario ' + r.resumenDiario
-          + (r.resumenTicket ? ' · trámite ' + r.resumenTicket : '')
-        : 'En camino a SUNAT; todavía sin constancia.';
+      c.constancia = (dijo || 'Aceptado por SUNAT') + ', con observaciones';
+      c.codigo = 'código ' + (r.codigo || '0') + ' con observaciones';
+    } else if (r.estado === 'camino' && r.resumenDiario) {
+      c.estadoTexto = 'Se envió en el resumen diario y SUNAT dio su número de trámite. La respuesta suele llegar en minutos.';
+      c.constancia = 'Enviado en el resumen diario ' + r.resumenDiario
+        + (r.resumenTicket ? ' · trámite ' + r.resumenTicket : '');
       c.codigo = 'sin respuesta todavía';
+      c.respondio = '—';
+    } else if (r.estado === 'camino') {
+      /* Pendiente es que el envío no se completó, no que SUNAT lo tenga:
+         decir "se envió" acá hacía creer que ya estaba informado. */
+      c.estadoTexto = 'El envío a SUNAT no se completó: se cortó la conexión o SUNAT no contestó. El cliente ya tiene su comprobante, pero SUNAT todavía no: MINAT lo reintenta solo, con el mismo número.';
+      c.constancia = r.codigo ? 'Último intento: ' + (dijo || 'sin detalle') : 'Todavía sin constancia de SUNAT.';
+      c.codigo = r.codigo ? 'código ' + r.codigo : 'sin respuesta todavía';
       c.respondio = '—';
     } else if (r.estado === 'emitido') {
       c.estadoTexto = 'El comprobante se generó y el folio se gastó, pero el envío no llegó a SUNAT. Queda pendiente hasta reintentarlo con el mismo número.';
-      c.constancia = 'No hubo respuesta de SUNAT. El envío no entró.';
-      c.codigo = 'sin envío';
+      c.constancia = r.codigo ? 'Último intento: ' + (dijo || 'sin detalle') : 'No hubo respuesta de SUNAT. El envío no entró.';
+      c.codigo = r.codigo ? 'código ' + r.codigo : 'sin envío';
       c.respondio = '—';
     } else {
-      c.estadoTexto = 'SUNAT no lo registró: el nombre del cliente es muy corto y no cumple el estándar. El folio quedó gastado.';
-      c.constancia = '"RegistrationName - El dato ingresado no cumple con el estandar"';
-      c.codigo = 'código 2022';
+      c.estadoTexto = 'SUNAT no lo registró' + (r.descripcion ? ': ' + r.descripcion.replace(/[.\s]+$/, '') : '') + '. El folio quedó gastado.';
+      c.constancia = dijo || 'Rechazado por SUNAT.';
+      /* Lo que MINAT permite de verdad: la venta queda libre y se vuelve a
+         cobrar, con otro número. El rechazado no se reenvía. */
       c.pasos = [
-        { t: 'Corregir la razón social del cliente en sus datos.' },
-        { t: 'Emitir una factura nueva con el folio F001-00000248.' },
-        { t: 'No reintentar esta: un segundo envío genera un segundo rechazo.' }
+        { t: 'Corregir el dato que indica SUNAT.' },
+        { t: 'Volver a cobrar la venta: MINAT emite ' + (r.tipo === 'Factura' ? 'una factura nueva' : 'un comprobante nuevo') + ', con otro número.' },
+        { t: 'No reintentar este: un segundo envío genera un segundo rechazo.' }
       ];
     }
 
-    if (r.id === 'b03') {
-      c.lineas = [
-        { nombre: 'Arroz chaufa de pollo', codigo: 'CHF-001', afectacion: 'gravado', cant: '2', unit: '30.00', igv: '9.15', importe: '60.00' },
-        { nombre: 'Chicha morada 1L', codigo: 'BEB-014', afectacion: 'gravado', cant: '1', unit: '10.00', igv: '1.22', importe: '8.00' },
-        { nombre: 'Pan de tres puntas', codigo: 'PAN-003', afectacion: 'exonerado', cant: '3', unit: '5.00', igv: '—', importe: '15.00' }
-      ];
-      c.totales = [
-        this.total('Op. gravada', '57.63'), this.total('Op. exonerada', '15.00'),
-        this.total('Descuentos', '−2.00'), this.total('IGV ' + tasa + '%', '10.37'),
-        this.total('Total', 'S/83.00', { size: '15px', peso: '600', color: 'var(--cordel)', pad: '8px', borde: '1px solid var(--linea)' })
-      ];
-      c.enLetras = 'Ochenta y tres con 00/100 soles';
-    } else if (r.tipo === 'Nota') {
-      const base = Math.abs(r.importe);
-      const grav = +(base / (1 + tasa / 100)).toFixed(2);
-      c.lineas = [{ nombre: 'Anulación de la operación', codigo: '—', afectacion: 'gravado', cant: '1', unit: this.num(base), igv: this.num(base - grav), importe: this.num(base) }];
-      c.totales = [
-        this.total('Op. gravada', '−' + this.num(grav)), this.total('IGV ' + tasa + '%', '−' + this.num(base - grav)),
-        this.total('Total de la nota', this.money(r.importe), { size: '15px', peso: '600', color: 'var(--cordel)', pad: '8px', borde: '1px solid var(--linea)' })
-      ];
-      c.enLetras = 'Menos ciento veintiocho con 50/100 soles';
-    } else if (r.id === 'f47') {
-      c.lineas = [{ nombre: 'Menú para evento', codigo: 'EVT-020', afectacion: 'gravado', cant: '20', unit: '50.00', igv: '152.54', importe: '1,000.00' }];
-      c.totales = [
-        this.total('Op. gravada', '1,000.00'), this.total('IGV 18%', '180.00'),
-        this.total('Total', 'S/1,180.00', { size: '15px', peso: '600', color: 'var(--cordel)', pad: '8px', borde: '1px solid var(--linea)' })
-      ];
-      c.enLetras = 'Mil ciento ochenta con 00/100 soles';
-    } else {
-      const base = Math.abs(r.importe);
-      const grav = +(base / (1 + tasa / 100)).toFixed(2);
-      c.lineas = [{ nombre: r.tipo === 'Factura' ? 'Servicio facturado' : 'Consumo en salón', codigo: 'GEN-001', afectacion: 'gravado', cant: '1', unit: this.num(base), igv: this.num(base - grav), importe: this.num(base) }];
-      c.totales = [
-        this.total('Op. gravada', this.num(grav)), this.total('IGV ' + tasa + '%', this.num(base - grav)),
-        this.total('Total', this.money(base), { size: '15px', peso: '600', color: 'var(--cordel)', pad: '8px', borde: '1px solid var(--linea)' })
-      ];
-      c.enLetras = 'Importe en letras según el total';
-    }
+    /* Las líneas, los totales y el importe en letras, tal como se
+       emitieron. Nada se recalcula acá: el comprobante es lo que se firmó. */
+    const AFECTACION = { '10': 'gravado', '20': 'exonerado', '30': 'inafecto', '40': 'exportación' };
+    const signo = r.tipo === 'Nota' ? '−' : '';
+    const items = r.items || [];
+    const tasaDoc = items.length && items[0].tasa_igv ? String(+Number(items[0].tasa_igv).toFixed(2)) : String(tasa);
+    c.lineas = items.map(it => ({
+      nombre: it.descripcion,
+      codigo: it.codigo || '-',
+      afectacion: AFECTACION[it.afectacion_igv] || 'gratuito',
+      cant: String(+Number(it.cantidad)),
+      unit: this.num(Number(it.precio_unitario)),
+      igv: Number(it.igv) ? this.num(Number(it.igv)) : '-',
+      importe: this.num(Number(it.importe))
+    }));
+    const tot = r.totales || {};
+    const filas = [
+      ['Op. gravada', tot.gravado], ['Op. exonerada', tot.exonerado], ['Op. inafecta', tot.inafecto],
+      ['Exportación', tot.exportacion], ['Op. gratuita', tot.gratuito], ['IGV ' + tasaDoc + '%', tot.igv]
+    ].filter(([, v]) => Number(v));
+    c.totales = filas.map(([etiqueta, v]) => this.total(etiqueta, signo + this.num(Number(v))));
+    c.totales.push(this.total(r.tipo === 'Nota' ? 'Total de la nota' : 'Total', this.money(r.importe),
+      { size: '15px', peso: '600', color: 'var(--cordel)', pad: '8px', borde: '1px solid var(--linea)' }));
+    c.enLetras = r.enLetras;
+    c.hayPasos = c.pasos.length > 0;
     return c;
   }
 
@@ -4067,6 +4152,24 @@ class Component extends DCLogic {
       copiarLlaveNueva: () => this.copiarSecreto(this.state.adminLlaveNueva, 'nueva'),
       llaveNuevaLabel: this.state.secretoCopiado === 'nueva' ? 'Copiada' : 'Copiar',
 
+      /* Equipos del salón: solo los que pueden entrar o esperan su código. */
+      equiposSalon: (this.state.equipos || [])
+        .filter(e => e.situacion === 'enlazado' || e.situacion === 'esperando')
+        .map(e => ({
+          nombre: e.nombre,
+          detalle: e.situacion === 'esperando'
+            ? 'Esperando su código'
+            : 'Enlazado' + (e.visto_en ? ' · último contacto ' + e.visto_en.slice(11, 16) + ' del ' + e.visto_en.slice(8, 10) + '/' + e.visto_en.slice(5, 7) : ''),
+          quitar: () => this.quitarEquipo(this.state.negocioId, e.id)
+        })),
+      equipoNombre: this.state.equipoNombre || '',
+      setEquipoNombre: e => this.setState({ equipoNombre: e.target.value, equipoError: null }),
+      pedirCodigoEquipo: () => this.pedirCodigoEquipo(this.state.negocioId),
+      equipoCodigoVisible: !!this.state.equipoCodigo,
+      equipoCodigo: this.state.equipoCodigo ? this.state.equipoCodigo.codigo : '',
+      equipoCodigoPara: this.state.equipoCodigo ? this.state.equipoCodigo.para : '',
+      equipoError: this.state.equipoError,
+
       /* Licencia / suscripción: pegar el código para renovar. */
       licenciaToken: this.state.licenciaToken,
       setLicenciaToken: e => this.setState({ licenciaToken: e.target.value, licenciaError: null }),
@@ -4111,8 +4214,11 @@ class Component extends DCLogic {
         : a.dias === 1 ? 'queda 1 día' : 'quedan ' + a.dias + ' días';
       /* La alerta de envíos que no llegaron se arregla desde acá mismo: su
          botón reintenta en vez de llevar a la ficha. Solo si la cuenta puede
-         atender; si no, el botón hace lo de siempre. */
-      const reintenta = a.clase === 'envio_incompleto' && this.puede('atender');
+         atender; si no, el botón hace lo de siempre. Las de la Clave SOL y
+         del archivo también: MINAT no las reintenta solo, así que el botón
+         es como alguien dice "ya lo corregí". */
+      const reintenta = ['envio_incompleto', 'clave_sol_rechazada', 'archivo_ilegible'].includes(a.clase)
+        && this.puede('atender');
       const reintentando = reintenta && this.state.alertaEnviando === a.clave;
       return {
         raw: a, estado, orden: sv.orden, sevColor: sv.color, sevLabel: sv.label, tipo: a.tipo,

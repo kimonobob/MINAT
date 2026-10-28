@@ -55,6 +55,8 @@ HISTORIA = (
     "7c2d9a4e1f38",  # 0009 interfaz del negocio
     "9b4f1e2c7a05",  # 0010 licencia del negocio
     "3e7a5c1d9b20",  # 0011 historial y RUC consultados
+    "6d2f8b1a4c37",  # 0012 salón del local
+    "8a3e6f0c2d91",  # 0013 ambiente de emisión
 )
 
 # La revisión que describe el esquema de ESTE código: la última.
@@ -67,7 +69,7 @@ REVISION_DEL_ESQUEMA = HISTORIA[-1]
 #
 # Las que solo crean tablas, columnas o índices. Una base que crear_tablas
 # completó queda igual que si las hubiera corrido, así que se pueden anotar
-# sin correrlas. Las once de MINAT 1.0 son así: ninguna inserta, actualiza
+# sin correrlas. Las trece de MINAT 1.0 son así: ninguna inserta, actualiza
 # ni borra filas (revisadas una por una el 28/10/2026).
 SOLO_ESQUEMA = frozenset(
     {
@@ -82,6 +84,8 @@ SOLO_ESQUEMA = frozenset(
         "7c2d9a4e1f38",
         "9b4f1e2c7a05",
         "3e7a5c1d9b20",
+        "6d2f8b1a4c37",  # 0012: tres tablas nuevas, sin datos
+        "8a3e6f0c2d91",  # 0013: una tabla nueva; su fila la pone el arranque
     }
 )
 

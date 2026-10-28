@@ -304,10 +304,16 @@ def revisar_negocios(r: Revision, sesion) -> None:
     if not negocios:
         r.anotar(OJO, "Negocios", "ninguno dado de alta todavía")
         return
-    r.anotar(BIEN, "Negocios", f"{len(negocios)} dado(s) de alta")
+    activos = [n for n in negocios if n.activo]
+    r.anotar(BIEN, "Negocios", f"{len(negocios)} dado(s) de alta, {len(activos)} activo(s)")
 
     hoy = fecha_emision_peru()
     for negocio in negocios:
+        if not negocio.activo:
+            # Desactivado no emite (la llave no autentica): su certificado no
+            # es un riesgo para producción.
+            r.anotar(BIEN, f"Negocio {negocio.ruc}", "desactivado: no emite")
+            continue
         if not negocio.certificado_ruta:
             r.anotar(GRAVE, f"Certificado {negocio.ruc}", "sin cargar: no puede emitir")
             continue

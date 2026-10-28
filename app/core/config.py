@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     APP_DESCRIPTION: str = "Motor Integrado de Negocios y Automatización Tributaria"
     # La versión que corre esta instalación. Es contra la que el actualizador
     # compara lo que hay publicado en GitHub para saber si hay algo nuevo.
-    APP_VERSION: str = "0.4.6"
+    APP_VERSION: str = "0.9.0"
 
     # Dónde escucha el servicio.
     #

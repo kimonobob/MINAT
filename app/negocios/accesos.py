@@ -51,6 +51,8 @@ class Accion(str, Enum):
     CARGAR_LICENCIA = "cargar_licencia"
     DESACTIVAR = "desactivar"
     ACTIVAR = "activar"
+    ENLAZAR_EQUIPO = "enlazar_equipo"
+    QUITAR_EQUIPO = "quitar_equipo"
 
 
 # Cómo se le explica cada acción a quien lee el registro: el dueño del
@@ -68,6 +70,8 @@ EN_CASTELLANO = {
     Accion.CARGAR_LICENCIA: "Cargó una licencia (renovó la suscripción)",
     Accion.DESACTIVAR: "Desactivó el negocio",
     Accion.ACTIVAR: "Reactivó el negocio",
+    Accion.ENLAZAR_EQUIPO: "Dio un código para enlazar un equipo del salón",
+    Accion.QUITAR_EQUIPO: "Le quitó el permiso a un equipo del salón",
 }
 
 

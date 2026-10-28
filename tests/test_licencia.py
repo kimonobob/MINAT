@@ -49,6 +49,59 @@ def test_una_licencia_de_otro_ruc_no_se_acepta(admin, sesion, negocio):  # noqa:
 # --- estados ---------------------------------------------------------------
 
 
+def _alerta_de_licencia(sesion, negocio, hoy):
+    from app.negocios.consultas import alertas_de
+
+    return next((a for a in alertas_de(sesion, negocio, hoy) if a.tipo == "licencia"), None)
+
+
+@pytest.mark.parametrize(
+    ("dias", "severidad", "titulo"),
+    [
+        (5, "alta", "La licencia vence en 5 día(s)"),
+        (-2, "critica", "La licencia venció el"),
+        (-9, "critica", "La licencia venció el"),
+    ],
+)
+def test_la_licencia_avisa_antes_de_dejar_de_emitir(
+    sesion, negocio, monkeypatch, dias, severidad, titulo
+):
+    monkeypatch.setattr(settings, "MINAT_EXIGIR_LICENCIA", True)
+    hoy = date(2026, 10, 28)
+    negocio.licencia_hasta = hoy + timedelta(days=dias)
+    sesion.commit()
+
+    alerta = _alerta_de_licencia(sesion, negocio, hoy)
+
+    assert alerta.severidad.value == severidad
+    assert alerta.titulo.startswith(titulo)
+    assert alerta.dias_restantes == dias
+
+
+def test_en_la_gracia_dice_hasta_cuando_emite(sesion, negocio, monkeypatch):
+    monkeypatch.setattr(settings, "MINAT_EXIGIR_LICENCIA", True)
+    hoy = date(2026, 10, 28)
+    negocio.licencia_hasta = hoy - timedelta(days=2)
+    sesion.commit()
+
+    alerta = _alerta_de_licencia(sesion, negocio, hoy)
+
+    assert "emite hasta el 2026-10-31" in alerta.detalle
+
+
+def test_con_tiempo_de_sobra_o_en_beta_no_hay_alerta(sesion, negocio, monkeypatch):
+    hoy = date(2026, 10, 28)
+    negocio.licencia_hasta = hoy + timedelta(days=30)
+    sesion.commit()
+    monkeypatch.setattr(settings, "MINAT_EXIGIR_LICENCIA", True)
+    assert _alerta_de_licencia(sesion, negocio, hoy) is None
+
+    negocio.licencia_hasta = None
+    sesion.commit()
+    monkeypatch.setattr(settings, "MINAT_EXIGIR_LICENCIA", False)
+    assert _alerta_de_licencia(sesion, negocio, hoy) is None, "en beta no se exige"
+
+
 def test_los_estados_de_la_licencia():
     class N:
         licencia_hasta = None

@@ -166,7 +166,7 @@ def reintentar_pendientes(negocio: NegocioActual, sesion: Sesion) -> dict:
     MINAT ya lo hace solo cada pocos minutos; esto es para no esperar.
     """
     try:
-        resultados = reintento.reintentar_pendientes(sesion, negocio)
+        resultados = reintento.reintentar_pendientes(sesion, negocio, a_pedido=True)
     except reintento.ReintentoEnCurso as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
     return reintento.informe(sesion, negocio, resultados)

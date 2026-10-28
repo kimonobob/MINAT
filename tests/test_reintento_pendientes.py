@@ -263,6 +263,118 @@ def test_una_excepcion_de_sunat_no_es_un_rechazo(
     assert fila.codigo_sunat == "0109", "queda anotado por qué sigue pendiente"
 
 
+# --- lo que reenviar solo no arregla ----------------------------------------
+
+
+def test_con_la_clave_sol_mal_no_se_reintenta_solo(
+    cliente_api, negocio, sesion, tmp_path, monkeypatch
+):
+    """Cada reenvío con la clave mal es un ingreso fallido: puede trabar al usuario SOL."""
+    (fila,) = _pendientes(cliente_api, negocio, sesion, tmp_path, monkeypatch)
+    envios = _sunat_falla(monkeypatch, "0102", "Usuario o contraseña incorrectos")
+    cliente_api.post(REINTENTAR)
+    assert len(envios) == 1
+
+    reintento.reintentar_todos(sesion)
+    reintento.reintentar_todos(sesion)
+
+    assert len(envios) == 1, "la ronda automática lo deja quieto"
+    sesion.refresh(fila)
+    assert fila.estado == EstadoComprobante.PENDIENTE.value, "sigue sin informar: no es rechazo"
+    assert fila.requiere_revision
+    assert fila.como_dict()["requiere_revision"] is True
+
+
+def test_corregida_la_clave_se_reintenta_a_pedido(
+    cliente_api, negocio, sesion, tmp_path, monkeypatch
+):
+    (fila,) = _pendientes(cliente_api, negocio, sesion, tmp_path, monkeypatch)
+    _sunat_falla(monkeypatch, "0102", "Usuario o contraseña incorrectos")
+    cliente_api.post(REINTENTAR)
+    _sunat_contesta(monkeypatch)
+
+    r = cliente_api.post(REINTENTAR)
+
+    assert r.json()["resueltos"] == 1
+    sesion.refresh(fila)
+    assert fila.estado == EstadoComprobante.ACEPTADO.value
+    assert not fila.requiere_revision
+
+
+def test_con_la_clave_sol_mal_no_se_manda_el_resto(
+    cliente_api, negocio, sesion, tmp_path, monkeypatch
+):
+    """Los demás saldrían con el mismo usuario: un intento fallido alcanza."""
+    _pendientes(cliente_api, negocio, sesion, tmp_path, monkeypatch, cuantos=3)
+    envios = _sunat_falla(monkeypatch, "0102", "Usuario o contraseña incorrectos")
+
+    r = cliente_api.post(REINTENTAR)
+
+    assert len(envios) == 1
+    assert r.json()["siguen_pendientes"] == 3
+
+
+def test_un_archivo_que_sunat_no_puede_leer_no_corta_a_los_demas(
+    cliente_api, negocio, sesion, tmp_path, monkeypatch
+):
+    """Es de ese comprobante: los demás se intentan igual."""
+    _pendientes(cliente_api, negocio, sesion, tmp_path, monkeypatch, cuantos=2)
+    envios = _sunat_falla(monkeypatch, "0306", "No se puede leer (parsear) el archivo XML")
+
+    cliente_api.post(REINTENTAR)
+    reintento.reintentar_todos(sesion)
+
+    assert len(envios) == 2, "uno por comprobante, y la ronda automática ninguno más"
+
+
+def test_una_excepcion_pasajera_se_sigue_reintentando_sola(
+    cliente_api, negocio, sesion, tmp_path, monkeypatch
+):
+    _pendientes(cliente_api, negocio, sesion, tmp_path, monkeypatch)
+    envios = _sunat_falla(monkeypatch, "0109", "El sistema no puede responder su solicitud")
+
+    reintento.reintentar_todos(sesion)
+    reintento.reintentar_todos(sesion)
+
+    assert len(envios) == 2
+
+
+def test_la_alerta_dice_que_corregir(cliente_api, negocio, sesion, tmp_path, monkeypatch):
+    _pendientes(cliente_api, negocio, sesion, tmp_path, monkeypatch, cuantos=2)
+    _sunat_falla(monkeypatch, "0102", "Usuario o contraseña incorrectos")
+    cliente_api.post(REINTENTAR)
+
+    alertas = {a.tipo: a for a in alertas_de(sesion, negocio)}
+
+    assert "Clave SOL" in alertas["clave_sol_rechazada"].accion
+    assert "0102" in alertas["clave_sol_rechazada"].detalle
+    # El primero quedó a revisar; el segundo no se llegó a mandar y se sigue
+    # reintentando solo.
+    assert alertas["clave_sol_rechazada"].titulo.startswith("SUNAT no acepta el usuario SOL: 1")
+    assert alertas["envio_incompleto"].titulo.startswith("1 comprobante")
+
+
+@pytest.mark.parametrize(
+    ("codigo", "revisar", "de_credenciales"),
+    [
+        ("0102", True, True),
+        ("102", True, True),
+        (111, True, True),
+        ("0156", True, False),
+        ("0306", True, False),
+        ("0109", False, False),
+        ("0130", False, False),
+        ("1033", False, False),
+        (None, False, False),
+    ],
+)
+def test_que_codigos_esperan_revision(codigo, revisar, de_credenciales):
+    from app.tributacion.sunat.cdr import es_de_credenciales, requiere_revision
+
+    assert requiere_revision(codigo) is revisar
+    assert es_de_credenciales(codigo) is de_credenciales
+
+
 def test_ya_registrado_no_se_vuelve_a_mandar(cliente_api, negocio, sesion, tmp_path, monkeypatch):
     """1033 dice que la primera vez sí llegó. Insistir daría 1033 para siempre."""
     (fila,) = _pendientes(cliente_api, negocio, sesion, tmp_path, monkeypatch)

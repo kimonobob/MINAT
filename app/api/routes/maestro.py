@@ -43,7 +43,7 @@ from app.api.routes.sesion import COOKIE as COOKIE_SESION
 from app.core import usuarios as usuarios_
 from app.core.config import settings
 from app.core.usuarios import Permiso
-from app.negocios import atencion, interfaces, ticket
+from app.negocios import atencion, interfaces, salon, ticket
 from app.negocios.accesos import Accion, accesos_de, anotar
 from app.negocios.alta import (
     ErrorDeAlta,
@@ -627,6 +627,57 @@ def rotar_llave_del_negocio(
             "cargar esta en todas las cajas del negocio para que vuelvan a emitir."
         ),
     }
+
+
+# --- Los equipos del salón (POS) ---------------------------------------------
+
+
+class NuevoEquipo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: str = Field(min_length=1, max_length=60)
+
+
+@router.get("/negocios/{ruc}/equipos")
+def equipos_del_salon(ruc: str, alc: Operador, sesion: Sesion) -> dict:
+    """Las tablets, monitores y cajas que pueden leer y escribir el salón."""
+    negocio = _negocio_en_alcance(sesion, ruc, alc)
+    return {"equipos": [e.como_dict() for e in salon.equipos_de(sesion, negocio)]}
+
+
+@router.post("/negocios/{ruc}/equipos", status_code=status.HTTP_201_CREATED)
+def codigo_para_enlazar(
+    ruc: str, datos: NuevoEquipo, alc: Operador, sesion: Sesion, peticion: Request
+) -> dict:
+    """Un código de un solo uso para enlazar un equipo. Se muestra una vez."""
+    negocio = _negocio_en_alcance(sesion, ruc, alc)
+    _exigir(alc, Permiso.ADMINISTRAR)
+    equipo, codigo = salon.nuevo_codigo(sesion, negocio, datos.nombre)
+    anotar(sesion, negocio, Accion.ENLAZAR_EQUIPO, detalle=equipo.nombre, origen=_origen(peticion))
+    return {
+        "equipo": equipo.como_dict(),
+        "codigo": codigo,
+        "vence_en": equipo.codigo_vence_en.isoformat(),
+        "aviso": (
+            f"Se escribe en el equipo, en la portada del sistema del local. Vale una sola vez "
+            f"y vence en {salon.MINUTOS_DEL_CODIGO} minutos."
+        ),
+    }
+
+
+@router.delete("/negocios/{ruc}/equipos/{equipo_id}")
+def quitar_equipo(
+    ruc: str, equipo_id: int, alc: Operador, sesion: Sesion, peticion: Request
+) -> dict:
+    """Le quita el permiso a un equipo: su llave deja de servir en el acto."""
+    negocio = _negocio_en_alcance(sesion, ruc, alc)
+    _exigir(alc, Permiso.ADMINISTRAR)
+    equipo = sesion.get(salon.EquipoDelLocal, equipo_id)
+    if equipo is None or equipo.negocio_id != negocio.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Ese equipo no existe.")
+    salon.quitar(sesion, equipo)
+    anotar(sesion, negocio, Accion.QUITAR_EQUIPO, detalle=equipo.nombre, origen=_origen(peticion))
+    return {"equipo": equipo.como_dict()}
 
 
 # --- Panel maestro: generar códigos desde la consola (solo con la llave) ---
@@ -1539,7 +1590,7 @@ def reintentar_pendientes_del_negocio(ruc: str, alc: Operador, sesion: Sesion) -
     negocio = _negocio_en_alcance(sesion, ruc, alc)
     _exigir(alc, Permiso.ATENDER)
     try:
-        resultados = reintento.reintentar_pendientes(sesion, negocio)
+        resultados = reintento.reintentar_pendientes(sesion, negocio, a_pedido=True)
     except reintento.ReintentoEnCurso as error:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(error)) from error
     return reintento.informe(sesion, negocio, resultados)

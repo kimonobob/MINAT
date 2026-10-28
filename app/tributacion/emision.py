@@ -48,7 +48,7 @@ from app.negocios.consultas import buscar_comprobante, comprobante_con_referenci
 from app.negocios.en_curso import soltar_turno, tomar_turno
 from app.negocios.modelos import Negocio
 from app.negocios.servicio import ErrorDeNegocio, reservar_correlativo, ultimo_correlativo
-from app.tributacion import cambio
+from app.tributacion import ambiente, cambio
 from app.tributacion.almacen import guardar_cdr, guardar_xml
 from app.tributacion.domain.cliente import Cliente
 from app.tributacion.domain.comprobante import Comprobante, ComprobanteCalculado
@@ -240,6 +240,19 @@ def _revisar_antes_de_gastar_numero(
         ) from error
 
 
+def _revisar_ambiente(sesion: Session) -> None:
+    """Una instalación emite en un solo ambiente: pruebas o producción.
+
+    La barrera del arranque ya lo frena; esto es por si alguien cambió el
+    ambiente con MINAT en marcha. Y la primera emisión es la que lo anota
+    (`app/tributacion/ambiente.py`).
+    """
+    motivo = ambiente.choque(sesion, settings.SUNAT_ENV)
+    if motivo:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=motivo)
+    ambiente.anotar_si_falta(sesion, settings.SUNAT_ENV)
+
+
 def _revisar_licencia(negocio: Negocio) -> None:
     """El candado de cobro: sin suscripción vigente, no se emite.
 
@@ -294,6 +307,7 @@ def emitir(
     """Compone el comprobante consumiendo el correlativo de verdad."""
     _revisar_respaldo()
     _revisar_licencia(negocio)
+    _revisar_ambiente(sesion)
     _revisar_antes_de_gastar_numero(negocio, sesion, solicitud)
     try:
         numero = reservar_correlativo(sesion, negocio, solicitud.tipo, solicitud.serie)

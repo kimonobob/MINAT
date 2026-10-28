@@ -18,6 +18,5 @@ zxing-cpp>=2.2.0
 pyinstaller>=6.0
 pywebview>=6.0
 # Para la prueba del QR y para armar el ícono; no entra al .exe.
-# Pillow 12.x tiene avisos de seguridad que se corrigen en 13.0, pero la
-# 13 no existe para Python 3.10: se actualiza junto con Python.
-pillow>=10.0
+# Desde Python 3.13 va la 13, que corrige los avisos de seguridad de la 12.
+pillow>=13.0

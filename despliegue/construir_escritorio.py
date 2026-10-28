@@ -149,6 +149,9 @@ def main(argumentos: list[str] | None = None) -> int:
         "logging.config",
         "--hidden-import",
         "scripts.revisar_produccion",
+        # MINAT.exe --restaurar: restaurar en otra PC sin instalar Python.
+        "--hidden-import",
+        "scripts.restaurar",
         str(RAIZ / "despliegue" / "escritorio_app.py"),
     ]
 

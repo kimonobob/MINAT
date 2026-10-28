@@ -58,8 +58,10 @@ from app.tributacion.sunat.cdr import (
     ErrorDeCDR,
     EstadoComprobante,
     discrepancia_de_comprobante,
+    es_de_credenciales,
     fallo_definitivo,
     leer_cdr,
+    requiere_revision,
 )
 from app.tributacion.sunat.cliente_soap import (
     Credenciales,
@@ -225,6 +227,15 @@ def _fallo(fila: ComprobanteEmitido, rechazo: RechazoSunat) -> Resultado:
     if rechazo.codigo == YA_REGISTRADO:
         return _sigue(fila, "SUNAT ya lo tiene registrado; falta que entregue su constancia.")
 
+    if requiere_revision(rechazo.codigo):
+        # Sigue sin informar, pero reenviarlo solo no lo arregla: el
+        # reintento automático lo deja quieto (`_listos_para_reintentar`).
+        return _sigue(
+            fila,
+            f"SUNAT no lo recibe así [{rechazo.codigo}]: {rechazo.mensaje}. "
+            "No se reintenta solo: hay que corregirlo y apretar Reintentar.",
+        )
+
     if not fallo_definitivo(rechazo.codigo):
         # Una excepción de SUNAT (0100-0999) es su sistema que no pudo, no
         # el comprobante: el manual dice que el documento "no fue
@@ -309,22 +320,33 @@ def margen_en_vuelo() -> timedelta:
     return timedelta(seconds=max(60.0, 3 * settings.SUNAT_ESPERA))
 
 
-def _listos_para_reintentar(sesion: Session, negocio: Negocio) -> list[ComprobanteEmitido]:
+def _listos_para_reintentar(
+    sesion: Session, negocio: Negocio, *, a_pedido: bool
+) -> list[ComprobanteEmitido]:
+    """Los que ya nadie está esperando. Los que esperan revisión, solo a pedido:
+    quien aprieta Reintentar es quien dice que ya se corrigió."""
     limite = ahora_peru_naive() - margen_en_vuelo()
-    return [fila for fila in pendientes_de(sesion, negocio) if fila.emitido_en <= limite]
+    return [
+        fila
+        for fila in pendientes_de(sesion, negocio)
+        if fila.emitido_en <= limite and (a_pedido or not requiere_revision(fila.codigo_sunat))
+    ]
 
 
-def reintentar_pendientes(sesion: Session, negocio: Negocio) -> list[Resultado]:
+def reintentar_pendientes(
+    sesion: Session, negocio: Negocio, *, a_pedido: bool = False
+) -> list[Resultado]:
     """Reintenta los pendientes del negocio y guarda cada resultado al momento.
 
     Se guarda uno por uno, no al final: si a la mitad se va la luz, lo que
-    ya se resolvió no vuelve a quedar pendiente.
+    ya se resolvió no vuelve a quedar pendiente. `a_pedido` es la consola o
+    la caja: incluye los que esperan revisión.
 
     Levanta `ReintentoEnCurso` si ya hay otro corriendo, y la HTTPException
     de `conexion` si el negocio no tiene con qué hablar con SUNAT.
     """
     with _turno_del(negocio):
-        filas = _listos_para_reintentar(sesion, negocio)
+        filas = _listos_para_reintentar(sesion, negocio, a_pedido=a_pedido)
         if not filas:
             return []
         credenciales, url = conexion(negocio)
@@ -336,6 +358,10 @@ def reintentar_pendientes(sesion: Session, negocio: Negocio) -> list[Resultado]:
             sesion.commit()
             resultados.append(resultado)
             if resultado.sin_conexion:
+                break
+            if not resultado.resuelto and es_de_credenciales(fila.codigo_sunat):
+                # SUNAT no acepta al usuario SOL: los demás saldrían con el
+                # mismo usuario, y cada intento fallido acerca el bloqueo.
                 break
         return resultados
 

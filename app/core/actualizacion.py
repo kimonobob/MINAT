@@ -358,6 +358,9 @@ def preparar_motor(act: Actualizacion, exe_actual: Path) -> Path:
         "  timeout /t 1 /nobreak >nul\r\n"
         "  goto esperar\r\n"
         ")\r\n"
+        # La versión que estaba queda al lado: volver atrás es renombrarla
+        # (docs/PILOTO.md, "Cómo volver atrás").
+        f'copy /Y "{exe_actual.name}" "{exe_actual.stem}-anterior{exe_actual.suffix}" >nul\r\n'
         f'move /Y "{nuevo.name}" "{exe_actual.name}" >nul\r\n'
         "if errorlevel 1 (\r\n"
         "  echo No se pudo reemplazar el programa. Cierra MINAT y vuelve a intentar.\r\n"

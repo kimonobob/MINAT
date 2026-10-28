@@ -134,6 +134,9 @@ def escritorio(tmp_path, monkeypatch):
     monkeypatch.setattr(modulo, "_asegurar_salida", lambda datos: None)
     monkeypatch.setattr(modulo, "_configurar_entorno", lambda datos: None)
     monkeypatch.setattr(modulo, "_primer_ingreso", lambda datos: None)
+    # Mira la base del motor global, que acá sería la del desarrollo: tiene
+    # su propia prueba en tests/test_ambiente.py.
+    monkeypatch.setattr(preparacion, "bloqueo_de_ambiente", lambda motor: None)
     mostrados = []
     monkeypatch.setattr(modulo, "_mostrar_bloqueo", lambda d, p: mostrados.append(p))
 
@@ -192,7 +195,78 @@ def test_preparar_base_dice_si_no_quedo_lista(escritorio, monkeypatch):
     assert escritorio.mostrados == [], "sin ventana: es para guiones y soporte"
 
 
+# --- restaurar desde el .exe, sin Python ------------------------------------
+
+
+def test_restaurar_sin_decir_desde_donde_no_hace_nada(escritorio, tmp_path):
+    assert escritorio.main(["--restaurar", "--sin-ventana"]) == 2
+    assert "Falta --desde" in (tmp_path / "RESTAURACION.txt").read_text(encoding="utf-8")
+
+
+def test_restaurar_sin_la_llave_maestra_no_inventa_una(escritorio, tmp_path, monkeypatch):
+    """Con una llave nueva lo restaurado no abriría: se pide la que se guardó."""
+    monkeypatch.delenv("MINAT_LLAVE_MAESTRA", raising=False)
+    (tmp_path / ".env").write_text("APP_ENV=production\n", encoding="utf-8")
+
+    assert escritorio.main(["--restaurar", "--desde", str(tmp_path), "--sin-ventana"]) == 2
+
+    assert "Falta la llave maestra" in (tmp_path / "RESTAURACION.txt").read_text(encoding="utf-8")
+    assert "MINAT_LLAVE_MAESTRA" not in (tmp_path / ".env").read_text(encoding="utf-8")
+
+
+def test_restaurar_trae_el_respaldo_a_su_carpeta_y_aparta_lo_que_habia(
+    escritorio, tmp_path, monkeypatch
+):
+    from scripts import restaurar
+
+    (tmp_path / ".env").write_text("MINAT_LLAVE_MAESTRA=la-guardada\n", encoding="utf-8")
+    pedido = []
+
+    def falso(argumentos):
+        pedido.extend(argumentos)
+        print("Restaurado en", tmp_path)
+        return 0
+
+    monkeypatch.setattr(restaurar, "main", falso)
+
+    codigo = escritorio.main(["--restaurar", "--desde", "D:/respaldo", "--sin-ventana"])
+
+    assert codigo == 0
+    assert pedido == ["--desde", "D:/respaldo", "--hacia", str(tmp_path), "--reemplazar"]
+    assert "Restaurado en" in (tmp_path / "RESTAURACION.txt").read_text(encoding="utf-8")
+    assert escritorio.mostrados == [], "no prepara la base ni muestra el bloqueo"
+
+
 def test_la_pagina_de_bloqueo_no_interpreta_lo_que_muestra(tmp_path):
     pagina = _escritorio()._pagina_de_bloqueo(tmp_path, ["<script>alert(1)</script>"])
     assert "<script>alert" not in pagina
     assert "&lt;script&gt;" in pagina
+
+
+# --- cerrar el respaldo desde el .exe ------------------------------------------
+
+
+def test_proteger_respaldo_cierra_la_carpeta_configurada(escritorio, tmp_path, monkeypatch):
+    from app.core import respaldo
+
+    monkeypatch.setattr(settings, "MINAT_RESPALDO_RUTA", str(tmp_path / "respaldo"))
+    cerradas = []
+    monkeypatch.setattr(respaldo, "cerrar_permisos", lambda carpeta: cerradas.append(carpeta))
+    monkeypatch.setattr(respaldo, "permisos_abiertos", lambda carpeta: [])
+
+    assert escritorio.main(["--proteger-respaldo", "--sin-ventana"]) == 0
+    assert cerradas == [tmp_path / "respaldo"]
+
+
+def test_proteger_respaldo_sin_carpeta_no_hace_nada(escritorio, monkeypatch):
+    monkeypatch.setattr(settings, "MINAT_RESPALDO_RUTA", "")
+    assert escritorio.main(["--proteger-respaldo", "--sin-ventana"]) == 2
+
+
+def test_la_barrera_dice_como_arreglarlo_sin_python(produccion_lista, monkeypatch):
+    from app.core import respaldo
+
+    monkeypatch.setattr(respaldo, "permisos_abiertos", lambda carpeta: ["Usuarios"])
+
+    (bloqueo,) = preparacion.bloqueos_de_arranque()
+    assert "MINAT.exe --proteger-respaldo" in bloqueo.arreglo

@@ -63,3 +63,25 @@ def test_en_produccion_una_factura_sin_llegar_a_los_tres_dias_es_grave(
     estado, _, _ = _hallazgo(sesion, "Facturas fuera de plazo")
 
     assert estado == rp.GRAVE
+
+
+def _negocios(sesion) -> dict[str, tuple[str, str]]:
+    revision = rp.Revision()
+    rp.revisar_negocios(revision, sesion)
+    return {titulo: (estado, detalle) for estado, titulo, detalle in revision.hallazgos}
+
+
+def test_un_negocio_activo_sin_certificado_es_grave(sesion, negocio):
+    assert _negocios(sesion)[f"Certificado {negocio.ruc}"][0] == rp.GRAVE
+
+
+def test_un_negocio_desactivado_no_cuenta_su_certificado(sesion, negocio):
+    """No emite: la llave de un negocio desactivado no autentica."""
+    negocio.activo = False
+    sesion.commit()
+
+    hallazgos = _negocios(sesion)
+
+    assert f"Certificado {negocio.ruc}" not in hallazgos
+    assert hallazgos[f"Negocio {negocio.ruc}"] == (rp.BIEN, "desactivado: no emite")
+    assert hallazgos["Negocios"][1] == "1 dado(s) de alta, 0 activo(s)"

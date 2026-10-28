@@ -10,6 +10,7 @@ from app.api.routes.central import router as central_router
 from app.api.routes.health import router as health_router
 from app.api.routes.maestro import router as maestro_router
 from app.api.routes.panel import router as panel_router
+from app.api.routes.salon import router as salon_router
 from app.api.routes.sesion import router as sesion_router
 from app.api.routes.tributacion import router as tributacion_router
 from app.central.reportero import durante_el_servicio
@@ -136,6 +137,7 @@ def create_app() -> FastAPI:
     application.include_router(panel_router, prefix="/api/v1")
     application.include_router(maestro_router, prefix="/api/v1")
     application.include_router(central_router, prefix="/api/v1")
+    application.include_router(salon_router, prefix="/api/v1")
 
     # La consola se sirve desde el mismo origen que la API a propósito: así
     # el navegador no necesita CORS y la llave de administración nunca viaja

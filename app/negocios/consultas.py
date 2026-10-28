@@ -27,7 +27,7 @@ from app.negocios.modelos import Negocio, Serie
 from app.negocios.resumenes import ResumenEnviado
 from app.tributacion.domain.enums import TipoComprobante
 from app.tributacion.domain.tiempo import fecha_emision_peru
-from app.tributacion.sunat.cdr import EstadoComprobante
+from app.tributacion.sunat.cdr import EstadoComprobante, es_de_credenciales, requiere_revision
 from app.tributacion.sunat.firma import CertificadoDigital, ErrorDeFirma
 
 # El resumen diario se puede enviar hasta el séptimo día calendario. Se avisa
@@ -35,6 +35,8 @@ from app.tributacion.sunat.firma import CertificadoDigital, ErrorDeFirma
 DIAS_PLAZO_RESUMEN = 7
 DIAS_AVISO_RESUMEN = 2
 DIAS_AVISO_CERTIFICADO = 30
+# La licencia se renueva con un código, no con un trámite: una semana alcanza.
+DIAS_AVISO_LICENCIA = 7
 
 # La factura, y la nota que la corrige, tienen tres días calendario contados
 # desde el siguiente a su emisión (R.S. 000003-2023/SUNAT). Pasado eso, lo no
@@ -275,6 +277,7 @@ def alertas_de(sesion: Session, negocio: Negocio, hoy: date | None = None) -> li
     encontradas += _pendientes(sesion, negocio, jornada)
     encontradas += _sin_actividad(sesion, negocio, jornada)
     encontradas += _certificado(negocio, jornada)
+    encontradas += _licencia_por_vencer(negocio, jornada)
     encontradas += _respaldo(negocio)
     orden = {Severidad.CRITICA: 0, Severidad.ALTA: 1, Severidad.MEDIA: 2}
     encontradas = sorted(encontradas, key=lambda a: orden[a.severidad])
@@ -455,14 +458,19 @@ def _rechazados(sesion: Session, negocio: Negocio, hoy: date) -> list[Alerta]:
 
 def _pendientes(sesion: Session, negocio: Negocio, hoy: date) -> list[Alerta]:
     """Se emitió pero el envío no se completó: SUNAT no lo tiene."""
-    cantidad = sesion.scalar(
-        select(func.count(ComprobanteEmitido.id)).where(
+    filas = sesion.execute(
+        select(ComprobanteEmitido.codigo_sunat, ComprobanteEmitido.descripcion_sunat)
+        .where(
             ComprobanteEmitido.negocio_id == negocio.id,
             ComprobanteEmitido.estado == EstadoComprobante.PENDIENTE.value,
         )
-    )
+        .order_by(ComprobanteEmitido.id)
+    ).all()
+    a_revisar = [f for f in filas if requiere_revision(f.codigo_sunat)]
+    cantidad = len(filas) - len(a_revisar)
+    alertas = _en_revision(negocio, a_revisar)
     if not cantidad:
-        return []
+        return alertas
     detalle = (
         "Se entregaron al cliente y consumieron numeración, pero SUNAT no los tiene registrados."
     )
@@ -480,8 +488,56 @@ def _pendientes(sesion: Session, negocio: Negocio, hoy: date) -> list[Alerta]:
             titulo=f"{cantidad} comprobante(s) emitido(s) sin llegar a SUNAT",
             detalle=detalle,
             accion="Reintentar el envío.",
-        )
+        ),
+        *alertas,
     ]
+
+
+def _en_revision(negocio: Negocio, filas: list) -> list[Alerta]:
+    """Pendientes que MINAT no reenvía solo: reenviarlos daría lo mismo.
+
+    Siguen sin informar a SUNAT, así que los plazos corren igual; por eso
+    van como críticas y dicen qué corregir antes de apretar Reintentar.
+    """
+    sol = [f for f in filas if es_de_credenciales(f.codigo_sunat)]
+    archivo = [f for f in filas if not es_de_credenciales(f.codigo_sunat)]
+    alertas = []
+    if sol:
+        ultimo = sol[-1]
+        alertas.append(
+            Alerta(
+                tipo="clave_sol_rechazada",
+                severidad=Severidad.CRITICA,
+                negocio_ruc=negocio.ruc,
+                negocio_nombre=negocio.razon_social,
+                titulo=f"SUNAT no acepta el usuario SOL: {len(sol)} comprobante(s) sin enviar",
+                detalle=(
+                    f"Respondió {ultimo.codigo_sunat}: {ultimo.descripcion_sunat}. MINAT no los "
+                    "reenvía solo, para no trabar el usuario SOL con intentos fallidos."
+                ),
+                accion=(
+                    "Revisar el usuario secundario y la Clave SOL del negocio y, ya corregidos, "
+                    "apretar Reintentar."
+                ),
+            )
+        )
+    if archivo:
+        ultimo = archivo[-1]
+        alertas.append(
+            Alerta(
+                tipo="archivo_ilegible",
+                severidad=Severidad.CRITICA,
+                negocio_ruc=negocio.ruc,
+                negocio_nombre=negocio.razon_social,
+                titulo=f"SUNAT no pudo leer {len(archivo)} comprobante(s)",
+                detalle=(
+                    f"Respondió {ultimo.codigo_sunat}: {ultimo.descripcion_sunat}. Reenviar el "
+                    "mismo archivo daría lo mismo: MINAT no lo reenvía solo."
+                ),
+                accion="Avisar a soporte. Corregido el problema, apretar Reintentar.",
+            )
+        )
+    return alertas
 
 
 def _sin_actividad(sesion: Session, negocio: Negocio, hoy: date) -> list[Alerta]:
@@ -817,6 +873,60 @@ def certificado_ilegible(negocio: Negocio) -> str | None:
 
 
 _ILEGIBLES: dict[tuple, str | None] = {}
+
+
+def _licencia_por_vencer(negocio: Negocio, hoy: date) -> list[Alerta]:
+    """Vencida la gracia, la caja deja de emitir: hay que verlo venir.
+
+    Solo cuando la licencia se exige (producción, salvo que el .env diga
+    otra cosa): en beta no bloquea nada y avisar sería ruido.
+    """
+    if not settings.exige_licencia:
+        return []
+    estado = _licencia.estado_de(negocio, hoy)
+    restantes = estado["dias_restantes"]
+    if estado["estado"] == "al_dia" and restantes > DIAS_AVISO_LICENCIA:
+        return []
+
+    if estado["estado"] == "sin_licencia":
+        titulo = "El negocio no tiene licencia"
+        detalle = "Sin licencia vigente MINAT no emite comprobantes nuevos."
+        severidad = Severidad.CRITICA
+    elif estado["estado"] == "vencida":
+        titulo = f"La licencia venció el {estado['hasta']}"
+        detalle = (
+            "Pasaron los días de gracia: MINAT ya no emite comprobantes nuevos. Lo emitido "
+            "sigue guardado y se puede consultar."
+        )
+        severidad = Severidad.CRITICA
+    elif estado["estado"] == "en_gracia":
+        ultimo = date.fromisoformat(estado["hasta"]) + timedelta(days=_licencia.GRACIA_DIAS)
+        titulo = f"La licencia venció el {estado['hasta']}"
+        detalle = (
+            f"Está en sus días de gracia: emite hasta el {ultimo.isoformat()}. Después la caja "
+            "deja de emitir."
+        )
+        severidad = Severidad.CRITICA
+    else:
+        titulo = f"La licencia vence en {restantes} día(s)"
+        detalle = (
+            f"Vence el {estado['hasta']}. Después quedan {_licencia.GRACIA_DIAS} días de gracia "
+            "y la caja deja de emitir."
+        )
+        severidad = Severidad.ALTA
+    return [
+        Alerta(
+            tipo="licencia",
+            severidad=severidad,
+            negocio_ruc=negocio.ruc,
+            negocio_nombre=negocio.razon_social,
+            titulo=titulo,
+            detalle=detalle,
+            accion="Cargar el código de licencia nuevo en la ficha del negocio.",
+            referencia=estado["hasta"],
+            dias_restantes=restantes,
+        )
+    ]
 
 
 def _certificado(negocio: Negocio, hoy: date) -> list[Alerta]:

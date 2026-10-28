@@ -433,9 +433,13 @@ def _preparar(datos: Path) -> list[str]:
         anotar(f"Error preparando la base: {error}")
         return [f"La base de datos no se pudo poner al día. {error}"]
 
-    from app.core.preparacion import bloqueos_de_arranque
+    from app.core.database import motor
+    from app.core.preparacion import bloqueo_de_ambiente, bloqueos_de_arranque
 
     bloqueos = bloqueos_de_arranque()
+    mezcla = bloqueo_de_ambiente(motor)
+    if mezcla:
+        bloqueos.append(mezcla)
     for bloqueo in bloqueos:
         anotar(f"No listo: {bloqueo.como_texto()}")
     return [bloqueo.como_texto() for bloqueo in bloqueos]
@@ -485,6 +489,121 @@ def _mostrar_bloqueo(datos: Path, problemas: list[str]) -> None:
     webview.start(icon=icono) if icono else webview.start()
 
 
+def _mostrar_texto(titulo: str, texto: str) -> None:
+    """Una ventana con un informe en texto: el .exe no tiene consola."""
+    import webview
+
+    pagina = f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
+<style>
+body{{margin:0;background:#E5E7EB;color:#0F172A;font:14px/1.5 Poppins,'Segoe UI',sans-serif}}
+header{{background:#1E2A44;color:#fff;padding:18px 24px}}
+h1{{margin:0;font-size:19px}}
+pre{{margin:18px 24px;padding:14px 16px;background:#fff;border:1px solid #D1D5DB;
+  white-space:pre-wrap;font:13px/1.55 Consolas,monospace}}
+</style></head><body><header><h1>{html.escape(titulo)}</h1></header>
+<pre>{html.escape(texto)}</pre></body></html>"""
+    webview.create_window(titulo, html=pagina, width=820, height=600, background_color="#E5E7EB")
+    icono = _ruta_icono()
+    webview.start(icon=icono) if icono else webview.start()
+
+
+def _restaurar(datos: Path, argumentos: list[str]) -> int:
+    """`MINAT.exe --restaurar --desde <carpeta> [--foto <nombre>]`, sin Python.
+
+    Para cuando se perdió la PC del local: se instala MINAT en la nueva, se
+    pone en `MINAT-datos/.env` la llave maestra que se guardó al instalar y
+    esto trae del respaldo la base, los XML, las constancias y los
+    certificados, y adelanta las series. Lo que el primer arranque haya
+    creado se aparta en `antes-de-restaurar-<fecha>`; no se borra nada, y el
+    `.env` se queda donde está.
+
+    No genera una llave nueva a propósito: con otra llave, la foto cifrada
+    de la base y los secretos del negocio no abren.
+    """
+    import argparse
+    import contextlib
+    import io
+
+    lector = argparse.ArgumentParser(prog="MINAT.exe --restaurar", add_help=False)
+    lector.add_argument("--desde")
+    lector.add_argument("--foto")
+    opciones, _ = lector.parse_known_args(argumentos)
+    llave = os.environ.get("MINAT_LLAVE_MAESTRA") or _leer_env(datos / ".env").get(
+        "MINAT_LLAVE_MAESTRA"
+    )
+    if not opciones.desde:
+        texto, codigo = (
+            "Falta --desde: la carpeta del respaldo (la de OneDrive, ya sincronizada).\n"
+            "Ejemplo: MINAT.exe --restaurar --desde "
+            '"C:\\Users\\<usuario>\\OneDrive\\MINAT-respaldo"',
+            2,
+        )
+    elif not llave:
+        texto, codigo = (
+            f"Falta la llave maestra. Pon en {datos / '.env'} la línea MINAT_LLAVE_MAESTRA=... "
+            "que se guardó al instalar, y vuelve a correr esto. Sin ella, la foto de la base y "
+            "las claves del negocio no abren.",
+            2,
+        )
+    else:
+        from scripts import restaurar as script
+
+        orden = ["--desde", opciones.desde, "--hacia", str(datos), "--reemplazar"]
+        if opciones.foto:
+            orden += ["--foto", opciones.foto]
+        salida = io.StringIO()
+        with contextlib.redirect_stdout(salida):
+            codigo = script.main(orden)
+        texto = salida.getvalue()
+
+    (datos / "RESTAURACION.txt").write_text(texto.rstrip() + "\n", encoding="utf-8")
+    anotar(f"--restaurar: código {codigo} (detalle en RESTAURACION.txt)")
+    if "--sin-ventana" not in argumentos:
+        _mostrar_texto("Restauración de MINAT", texto)
+    return codigo
+
+
+def _proteger_respaldo(datos: Path, argumentos: list[str]) -> int:
+    """`MINAT.exe --proteger-respaldo`: cierra la carpeta del respaldo, sin Python.
+
+    Es el arreglo que pide la barrera de producción cuando la carpeta quedó
+    abierta a otros usuarios del equipo. Hace lo mismo que
+    `python -m scripts.proteger_respaldo --aplicar`: deja entrar solo al
+    dueño, a quien corre MINAT, al sistema y a los administradores, y
+    conserva las reglas que niegan.
+    """
+    from app.core import respaldo
+    from app.core.config import settings
+
+    if not settings.MINAT_RESPALDO_RUTA:
+        texto, codigo = (
+            f"No hay MINAT_RESPALDO_RUTA en {datos / '.env'}: primero hay que decir dónde va "
+            "el respaldo.",
+            2,
+        )
+    else:
+        carpeta = Path(settings.MINAT_RESPALDO_RUTA)
+        try:
+            respaldo.cerrar_permisos(carpeta)
+            otros = respaldo.permisos_abiertos(carpeta)
+        except (respaldo.ErrorDeRespaldo, OSError) as error:
+            texto, codigo = (f"No se pudo cerrar {carpeta}: {error}", 1)
+        else:
+            texto, codigo = (
+                (
+                    f"Listo: a {carpeta} solo entran el dueño, MINAT, el sistema y los "
+                    "administradores.",
+                    0,
+                )
+                if not otros
+                else (f"Siguen pudiendo entrar: {', '.join(otros)}. Revísalo a mano.", 1)
+            )
+    anotar("--proteger-respaldo: " + texto)
+    if "--sin-ventana" not in argumentos:
+        _mostrar_texto("Respaldo de MINAT", texto)
+    return codigo
+
+
 def _revisar_en_segundo_plano(datos: Path) -> None:
     """La revisión completa de la instalación, en cada arranque.
 
@@ -511,6 +630,13 @@ def main(argumentos: list[str] | None = None) -> int:
     _asegurar_salida(datos)
     _LOG = datos / "arranque.log"
     anotar("Arrancando MINAT escritorio")
+
+    if "--restaurar" in argumentos:
+        # Antes de preparar nada: preparar generaría una llave y una base
+        # nuevas, justo lo que la restauración viene a reemplazar.
+        return _restaurar(datos, argumentos)
+    if "--proteger-respaldo" in argumentos:
+        return _proteger_respaldo(datos, argumentos)
 
     problemas = _preparar(datos)
     if "--preparar-base" in argumentos:
