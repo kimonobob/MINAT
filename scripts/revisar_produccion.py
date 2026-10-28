@@ -59,10 +59,16 @@ class Revision:
     def graves(self) -> int:
         return sum(1 for e, _, _ in self.hallazgos if e == GRAVE)
 
-    def imprimir(self) -> None:
+    def lineas(self) -> list[str]:
         ancho = max(len(t) for _, t, _ in self.hallazgos)
-        for estado, titulo, detalle in self.hallazgos:
-            print(f"  [{estado}] {titulo.ljust(ancho)}  {detalle}")
+        return [
+            f"  [{estado}] {titulo.ljust(ancho)}  {detalle}"
+            for estado, titulo, detalle in self.hallazgos
+        ]
+
+    def imprimir(self) -> None:
+        for linea in self.lineas():
+            print(linea)
 
 
 def revisar_ambiente(r: Revision) -> None:
@@ -109,6 +115,12 @@ def revisar_exposicion(r: Revision) -> None:
             OJO,
             "APP_PROXY",
             "encendido pero escuchando en local: revisa que el proxy exista",
+        )
+    if settings.APP_PROXY and "*" in settings.APP_PROXY_IPS:
+        r.anotar(
+            GRAVE,
+            "APP_PROXY_IPS",
+            "le cree las cabeceras del proxy a cualquiera: pon la IP del proxy",
         )
 
     if settings.MINAT_RED_LOCAL:
@@ -210,6 +222,20 @@ def revisar_respaldo(r: Revision) -> None:
             "en el mismo disco que los datos y sin sincronizar: si el disco se daña, "
             "se pierde con todo. Apúntalo a OneDrive, Drive o un disco de red",
         )
+    try:
+        otros = respaldo.permisos_abiertos(carpeta)
+    except (respaldo.ErrorDeRespaldo, OSError) as error:
+        r.anotar(OJO, "Permisos del respaldo", f"no se pudieron leer: {error}")
+    else:
+        if otros:
+            r.anotar(
+                GRAVE if settings.en_produccion else OJO,
+                "Permisos del respaldo",
+                f"también pueden entrar: {', '.join(otros)}. "
+                "Corre python -m scripts.proteger_respaldo --aplicar",
+            )
+        else:
+            r.anotar(BIEN, "Permisos del respaldo", "solo el dueño, MINAT y el sistema")
     if not (settings.MINAT_RESPALDO_CIFRADO and respaldo.llave_de_respaldo()):
         r.anotar(OJO, "Respaldo cifrado", "la foto de la base va SIN cifrar")
     else:
@@ -406,7 +432,8 @@ def revisar_pendientes(r: Revision, sesion) -> None:
         r.anotar(BIEN, "Boletas sin informar", "ninguna")
 
 
-def main() -> int:
+def revisar_todo() -> Revision:
+    """Corre todas las revisiones sobre esta instalación."""
     crear_tablas()
     revision = Revision()
     sesion = SesionLocal()
@@ -422,16 +449,26 @@ def main() -> int:
         revisar_pendientes(revision, sesion)
     finally:
         sesion.close()
+    return revision
 
-    print(f"\nMINAT {settings.APP_VERSION} — revisión de instalación\n")
-    revision.imprimir()
-    graves = revision.graves
-    print()
-    if graves:
-        print(f"  {graves} punto(s) GRAVE: no salgas a producción así.")
+
+def informe(revision: Revision) -> str:
+    """La revisión como texto, igual que la imprime la terminal."""
+    lineas = [f"MINAT {settings.APP_VERSION}: revisión de instalación", ""]
+    lineas += revision.lineas()
+    lineas.append("")
+    if revision.graves:
+        lineas.append(f"  {revision.graves} punto(s) GRAVE: no salgas a producción así.")
     else:
-        print("  Nada grave. Revisa igual los OJO antes de emitir de verdad.")
-    return 1 if graves else 0
+        lineas.append("  Nada grave. Revisa igual los OJO antes de emitir de verdad.")
+    return "\n".join(lineas) + "\n"
+
+
+def main() -> int:
+    revision = revisar_todo()
+    print()
+    print(informe(revision))
+    return 1 if revision.graves else 0
 
 
 if __name__ == "__main__":

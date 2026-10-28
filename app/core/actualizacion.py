@@ -27,11 +27,14 @@ from __future__ import annotations
 
 import hashlib
 import io
+import ipaddress
 import json
 import shutil
+import socket
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -48,6 +51,92 @@ MANIFIESTO = "manifiesto.json"
 
 class ErrorDeActualizacion(Exception):
     """No se pudo revisar, bajar, o el paquete no viene firmado por MINAT."""
+
+
+class DestinoNoPermitido(ErrorDeActualizacion):
+    """Una dirección a la que el actualizador no va."""
+
+
+# --- a dónde puede ir el actualizador ----------------------------------------
+#
+# La firma garantiza que de cualquier dirección solo puede venir un paquete
+# legítimo de MINAT, o ninguno. Lo que no garantiza es a qué direcciones va
+# el servidor a preguntar: quien administra un negocio puede escribir la
+# fuente, y sin esto MINAT habría ido a donde le dijeran, incluidas las
+# direcciones internas del servidor (169.254.169.254, su propio 127.0.0.1)
+# y adonde lo mandara una redirección (reauditoría, REAUD-04).
+
+# La red compartida de los proveedores (100.64.0.0/10): ahí vive Tailscale,
+# que es como se prueba desde la PC de desarrollo.
+_COMPARTIDA = ipaddress.ip_network("100.64.0.0/10")
+
+
+def red_privada_permitida() -> bool:
+    """Si se puede actualizar desde la red del local (o Tailscale).
+
+    En beta sí: es como se prueba, sirviendo el paquete desde la PC de
+    desarrollo (scripts/servir_actualizacion.py). En producción no: ahí las
+    actualizaciones vienen de GitHub. MINAT_ACTUALIZACION_RED_PRIVADA lo
+    fuerza, y solo se cambia en el .env, no desde la consola.
+    """
+    valor = settings.MINAT_ACTUALIZACION_RED_PRIVADA
+    return (not settings.en_produccion) if valor is None else valor
+
+
+def motivo_para_no_ir(url: str) -> str | None:
+    """Por qué el actualizador no va a esa dirección; None si puede ir.
+
+    Se mira cada dirección a la que resuelve el nombre, no solo el nombre.
+    """
+    partes = urlsplit(url)
+    if partes.scheme not in ("http", "https"):
+        return "solo direcciones http o https"
+    if partes.username or partes.password:
+        return "la dirección no puede llevar usuario ni contraseña"
+    host = partes.hostname
+    if not host:
+        return "a la dirección le falta el servidor"
+    try:
+        puerto = partes.port or (443 if partes.scheme == "https" else 80)
+        resueltas = {
+            info[4][0] for info in socket.getaddrinfo(host, puerto, type=socket.SOCK_STREAM)
+        }
+    except ValueError:
+        return "el puerto no es válido"
+    except OSError:
+        return f"no se encuentra {host}"
+
+    privada = red_privada_permitida()
+    for cruda in resueltas:
+        ip = ipaddress.ip_address(cruda.split("%")[0])
+        if ip.is_loopback:
+            return f"{host} es este mismo equipo"
+        if ip.is_link_local or ip.is_multicast or ip.is_unspecified or ip.is_reserved:
+            return f"{host} apunta a {ip}, una dirección interna que no se visita"
+        interna = ip.is_private or (ip.version == 4 and ip in _COMPARTIDA)
+        if interna and not privada:
+            return f"{host} es de una red privada; en producción se actualiza desde GitHub"
+        if not interna and partes.scheme != "https":
+            return "hacia internet, solo por https"
+    return None
+
+
+def _vigilar(peticion: httpx.Request) -> None:
+    """Corre antes de CADA pedido del actualizador, redirecciones incluidas."""
+    motivo = motivo_para_no_ir(str(peticion.url))
+    if motivo:
+        raise DestinoNoPermitido(f"El actualizador no va a {peticion.url.host}: {motivo}.")
+
+
+def cliente(timeout: float, transporte: httpx.BaseTransport | None = None) -> httpx.Client:
+    """El único cliente HTTP del actualizador: con la vigilancia puesta."""
+    return httpx.Client(
+        timeout=timeout,
+        follow_redirects=True,
+        max_redirects=5,
+        event_hooks={"request": [_vigilar]},
+        transport=transporte,
+    )
 
 
 @dataclass(frozen=True)
@@ -165,18 +254,18 @@ def revisar() -> Actualizacion | None:
         raise ErrorDeActualizacion("No hay fuente de actualizaciones configurada.")
 
     try:
-        with httpx.Client(timeout=15, follow_redirects=True) as cliente:
+        with cliente(15) as http:
             if url_directa:
                 base = url_directa.rstrip("/")
-                crudo = cliente.get(f"{base}/{MANIFIESTO}").content
+                crudo = http.get(f"{base}/{MANIFIESTO}").content
                 datos = _verificar_manifiesto(crudo)
                 return _construir(datos, lambda archivo: f"{base}/{archivo}" if archivo else None)
 
-            release = _ultimo_release(repo, cliente)
+            release = _ultimo_release(repo, http)
             manifiesto_asset = _asset(release, MANIFIESTO)
             if manifiesto_asset is None:
                 raise ErrorDeActualizacion(f"El release no incluye {MANIFIESTO}.")
-            crudo = cliente.get(manifiesto_asset["browser_download_url"]).content
+            crudo = http.get(manifiesto_asset["browser_download_url"]).content
             datos = _verificar_manifiesto(crudo)
 
             def _por_nombre(archivo: str):
@@ -189,8 +278,8 @@ def revisar() -> Actualizacion | None:
 
 
 def _bajar_verificado(url: str, sha256: str | None) -> bytes:
-    with httpx.Client(timeout=120, follow_redirects=True) as cliente:
-        datos = cliente.get(url).content
+    with cliente(120) as http:
+        datos = http.get(url).content
     if sha256:
         real = hashlib.sha256(datos).hexdigest()
         if real.lower() != sha256.lower():

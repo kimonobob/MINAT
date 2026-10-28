@@ -24,6 +24,7 @@ imposible de diagnosticar; con `MINAT-datos/arranque.log`, hay un rastro.
 
 from __future__ import annotations
 
+import html
 import os
 import shutil
 import socket
@@ -402,15 +403,18 @@ def _ruta_icono() -> str | None:
     return str(cand) if cand.is_file() else None
 
 
-def main() -> int:
-    global _LOG
-    datos = _preparar_datos()
-    # Antes que nada que registre: sin esto, con doble clic el servidor no
-    # arranca y la ventana muestra «conexión rechazada».
-    _asegurar_salida(datos)
-    _LOG = datos / "arranque.log"
-    anotar("Arrancando MINAT escritorio")
+# --- lo que tiene que salir bien antes de atender --------------------------
 
+
+def _preparar(datos: Path) -> list[str]:
+    """Configura, pone la base al día y revisa lo que no puede faltar.
+
+    Devuelve lo que falló, dicho para quien lo tiene que arreglar. Antes cada
+    error se anotaba y se seguía igual: una migración que falló (y se
+    deshizo) terminaba con la consola abierta sobre una base vieja, y una
+    llave maestra que no se pudo guardar cifraba con una llave que se perdía
+    al cerrar (reauditoría, REAUD-02).
+    """
     # Antes de tocar la base o el servidor: dejar el .env de esta instalación
     # listo (llave maestra propia, interfaz del local). Esto es lo que hace
     # que funcione recién copiado a otra PC.
@@ -418,11 +422,105 @@ def main() -> int:
         _configurar_entorno(datos)
     except Exception as error:
         anotar(f"Error configurando el entorno: {error}")
+        return [
+            f"No se pudo dejar lista la configuración de esta instalación ({error}). "
+            f"Revisa que MINAT pueda escribir en {datos}."
+        ]
 
     try:
         _primer_ingreso(datos)
     except Exception as error:
         anotar(f"Error preparando la base: {error}")
+        return [f"La base de datos no se pudo poner al día. {error}"]
+
+    from app.core.preparacion import bloqueos_de_arranque
+
+    bloqueos = bloqueos_de_arranque()
+    for bloqueo in bloqueos:
+        anotar(f"No listo: {bloqueo.como_texto()}")
+    return [bloqueo.como_texto() for bloqueo in bloqueos]
+
+
+def _pagina_de_bloqueo(datos: Path, problemas: list[str]) -> str:
+    """Lo que se ve en vez de la consola cuando MINAT no puede atender."""
+    items = "".join(f"<li>{html.escape(p)}</li>" for p in problemas)
+    carpeta = html.escape(str(datos))
+    return f"""<!doctype html><html lang="es"><head><meta charset="utf-8">
+<style>
+body{{margin:0;background:#E5E7EB;color:#0F172A;font:15px/1.55 Poppins,'Segoe UI',sans-serif}}
+header{{background:#1E2A44;color:#fff;padding:22px 28px}}
+h1{{margin:0;font-size:21px}}
+header p{{margin:6px 0 0;color:#93C5FD}}
+main{{padding:22px 28px}}
+ul{{background:#fff;border:1px solid #D1D5DB;border-left:5px solid #DC2626;
+  padding:14px 18px 14px 34px}}
+li{{margin:6px 0}}
+code{{background:#fff;border:1px solid #D1D5DB;padding:1px 5px}}
+</style></head><body>
+<header><h1>MINAT no está listo para atender</h1>
+<p>No abrió la consola: emitir así podría dejar comprobantes sin respaldo
+o sobre una base a medio actualizar.</p></header>
+<main>
+<ul>{items}</ul>
+<p>Se arregla en el archivo <code>.env</code> de <code>{carpeta}</code>.
+Después, vuelve a abrir MINAT.</p>
+<p>El detalle quedó en <code>arranque.log</code>, en esa misma carpeta.
+Si no sabes qué hacer, llama a soporte de MINAT.</p>
+</main></body></html>"""
+
+
+def _mostrar_bloqueo(datos: Path, problemas: list[str]) -> None:
+    """Falla cerrado, pero no en blanco: una ventana que dice qué falta."""
+    anotar("MINAT no arranca: " + " | ".join(problemas))
+    import webview
+
+    webview.create_window(
+        "MINAT no está listo",
+        html=_pagina_de_bloqueo(datos, problemas),
+        width=780,
+        height=560,
+        background_color="#E5E7EB",
+    )
+    icono = _ruta_icono()
+    webview.start(icon=icono) if icono else webview.start()
+
+
+def _revisar_en_segundo_plano(datos: Path) -> None:
+    """La revisión completa de la instalación, en cada arranque.
+
+    No bloquea: lo que encuentra (un certificado por vencer, boletas
+    atrasadas) se arregla con la consola abierta. Queda en REVISION.txt y
+    en arranque.log, para quien da soporte.
+    """
+    try:
+        from scripts.revisar_produccion import informe, revisar_todo
+
+        revision = revisar_todo()
+        (datos / "REVISION.txt").write_text(informe(revision), encoding="utf-8")
+        anotar(f"Revisión de la instalación: {revision.graves} punto(s) GRAVE (REVISION.txt)")
+    except Exception as error:
+        anotar(f"No se pudo correr la revisión de la instalación: {error}")
+
+
+def main(argumentos: list[str] | None = None) -> int:
+    global _LOG
+    argumentos = sys.argv[1:] if argumentos is None else argumentos
+    datos = _preparar_datos()
+    # Antes que nada que registre: sin esto, con doble clic el servidor no
+    # arranca y la ventana muestra «conexión rechazada».
+    _asegurar_salida(datos)
+    _LOG = datos / "arranque.log"
+    anotar("Arrancando MINAT escritorio")
+
+    problemas = _preparar(datos)
+    if "--preparar-base" in argumentos:
+        # El migrador explícito: deja la base lista (o dice por qué no) y
+        # sale, sin ventana ni servidor. Sirve para actualizar y para probar.
+        anotar("--preparar-base: " + ("listo" if not problemas else "NO listo"))
+        return 1 if problemas else 0
+    if problemas:
+        _mostrar_bloqueo(datos, problemas)
+        return 1
 
     puerto = _puerto_libre()
     anotar(f"Puerto elegido: {puerto}")
@@ -444,6 +542,7 @@ def main() -> int:
 
     if not _esperar_al_servidor(puerto):
         anotar("El servidor no respondió a tiempo; se abre la ventana igual.")
+    threading.Thread(target=_revisar_en_segundo_plano, args=(datos,), daemon=True).start()
 
     import webview
 

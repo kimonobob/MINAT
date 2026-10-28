@@ -6,15 +6,20 @@ revisión vieja para siempre. `revisar_produccion` la marcaba GRAVE y el
 instalador se negaba; y una migración que no fuera "agregar una columna"
 no habría tenido quién la aplicara.
 
-Ahora el arranque (la app de escritorio y `run.py` fuera de desarrollo)
-llama a `preparar_base`, que:
+Ahora el arranque (la app de escritorio y `run.py`) llama a
+`preparar_base`, que:
 
 1. si la base ya está al día, no toca nada;
 2. si no, saca primero una copia (`data/archivo/antes-de-actualizar-*.db`);
-3. aplica las migraciones con Alembic cuando están (servidor, desarrollo),
-   y si no están (el .exe no las lleva) reconcilia con `crear_tablas`;
-4. comprueba que el esquema quedó completo y la base íntegra;
-5. si algo falla, vuelve a poner la copia y no arranca.
+3. si la base está anotada en una revisión vieja, aplica las migraciones con
+   Alembic, que viaja también dentro del .exe. Sin Alembic no se adivina:
+   se niega a arrancar;
+4. si la base nunca se anotó (la creó `crear_tablas` en una versión vieja
+   del .exe), la completa con `crear_tablas` y la anota, pero SOLO si todas
+   las migraciones del medio son de esquema (ver `SOLO_ESQUEMA`). Una que
+   mueve datos no se puede saltar: ahí también se niega;
+5. comprueba que el esquema quedó completo y la base íntegra;
+6. si algo falla, vuelve a poner la copia y no arranca.
 
 Solo SQLite se migra solo. En PostgreSQL hay un operador y un `pg_dump`
 que esta función no puede sacar: si la base está atrasada, se niega a
@@ -35,10 +40,55 @@ from app.core.registro import obtener
 
 registro = obtener("migracion")
 
-# La revisión de Alembic que describe el esquema de ESTE código. La app de
-# escritorio no lleva las migraciones y la necesita para anotar la base;
-# tests/test_migracion_asistida.py comprueba que sea la última de verdad.
-REVISION_DEL_ESQUEMA = "3e7a5c1d9b20"
+# Las migraciones, de la primera a la última. tests/test_migracion_asistida.py
+# comprueba que sea exactamente la historia de Alembic: una migración nueva
+# que no se anote acá rompe esa prueba.
+HISTORIA = (
+    "ad1e7dc17e61",  # 0001 esquema inicial
+    "52a51f284993",  # 0002 anchos del migrador casero
+    "7f2b0c5ae441",  # 0003 tipo de cambio y atención
+    "9c4d1e8b7a02",  # 0004 plantilla del ticket
+    "4b8e2f6c91d7",  # 0005 DNI consultados
+    "2d7a9c04e5b1",  # 0006 usuarios y sesiones
+    "8f1c3b6d2a90",  # 0007 segundo factor
+    "5e3a1c8f2b64",  # 0008 cuenta de negocio
+    "7c2d9a4e1f38",  # 0009 interfaz del negocio
+    "9b4f1e2c7a05",  # 0010 licencia del negocio
+    "3e7a5c1d9b20",  # 0011 historial y RUC consultados
+)
+
+# La revisión que describe el esquema de ESTE código: la última.
+REVISION_DEL_ESQUEMA = HISTORIA[-1]
+
+# Cada migración se clasifica a mano en uno de estos dos grupos, y la prueba
+# de HISTORIA no deja pasar una sin clasificar. No se deducen de HISTORIA a
+# propósito: así una migración nueva nunca queda como "solo de esquema" sin
+# que alguien lo haya decidido.
+#
+# Las que solo crean tablas, columnas o índices. Una base que crear_tablas
+# completó queda igual que si las hubiera corrido, así que se pueden anotar
+# sin correrlas. Las once de MINAT 1.0 son así: ninguna inserta, actualiza
+# ni borra filas (revisadas una por una el 28/10/2026).
+SOLO_ESQUEMA = frozenset(
+    {
+        "ad1e7dc17e61",
+        "52a51f284993",
+        "7f2b0c5ae441",
+        "9c4d1e8b7a02",
+        "4b8e2f6c91d7",
+        "2d7a9c04e5b1",
+        "8f1c3b6d2a90",
+        "5e3a1c8f2b64",
+        "7c2d9a4e1f38",
+        "9b4f1e2c7a05",
+        "3e7a5c1d9b20",
+    }
+)
+
+# Las que mueven o rellenan datos. Una base sin revisión que necesite alguna
+# no se completa con crear_tablas: no se toca y MINAT no arranca. Lo mismo
+# pasa con una que no esté en SOLO_ESQUEMA, aunque falte anotarla acá.
+MUEVEN_DATOS: frozenset[str] = frozenset()
 
 RAIZ = Path(__file__).resolve().parents[2]
 
@@ -120,16 +170,38 @@ def preparar_base(motor: Engine | None = None) -> Resultado:
             "un respaldo: python -m scripts.actualizar --aplicar"
         )
 
+    # Lo que no se puede hacer bien, no se intenta: antes de tocar nada.
+    migraciones = carpeta_de_migraciones()
+    atrasada = antes is not None and antes != REVISION_DEL_ESQUEMA
+    if atrasada and antes not in HISTORIA:
+        raise ErrorDeMigracion(
+            f"La base está en {antes}, una revisión que este MINAT no conoce: "
+            "es de una versión más nueva o de otra rama. No se toca."
+        )
+    if atrasada and migraciones is None:
+        raise ErrorDeMigracion(
+            f"La base está en {antes} y el código en {REVISION_DEL_ESQUEMA}, y este "
+            "MINAT no trae las migraciones para ponerla al día. No se toca."
+        )
+    if antes is None:
+        con_datos = [r for r in HISTORIA if r not in SOLO_ESQUEMA]
+        if con_datos:
+            raise ErrorDeMigracion(
+                "La base no dice en qué revisión está, y entre medio hay migraciones "
+                f"que mueven datos ({', '.join(con_datos)}): no se pueden saltar. "
+                "Hay que migrarla a mano, después de un respaldo."
+            )
+
     copia = _copiar(motor, antes)
     try:
-        como = "reconciliada"
-        migraciones = carpeta_de_migraciones()
-        if migraciones is not None and antes is not None:
+        if atrasada:
             _alembic(motor, migraciones)
             como = "alembic"
-        # Lo que Alembic no sabe (una base que nunca se anotó) o no tiene
-        # (el .exe no lleva las migraciones) lo completa crear_tablas: crea
-        # lo que falta y agrega columnas, nunca borra.
+        else:
+            como = "reconciliada"
+        # Lo que falte después (una base que nunca se anotó, o columnas del
+        # modelo sin migración) lo completa crear_tablas: crea lo que falta y
+        # agrega columnas, nunca borra.
         database.crear_tablas(motor)
         _anotar(motor, REVISION_DEL_ESQUEMA)
         _verificar(motor)
@@ -218,7 +290,10 @@ def _verificar(motor: Engine) -> None:
 
 
 __all__ = [
+    "HISTORIA",
+    "MUEVEN_DATOS",
     "REVISION_DEL_ESQUEMA",
+    "SOLO_ESQUEMA",
     "ErrorDeMigracion",
     "Resultado",
     "carpeta_de_migraciones",

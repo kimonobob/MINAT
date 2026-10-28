@@ -47,6 +47,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import subprocess
 import tempfile
 import threading
 from dataclasses import dataclass
@@ -210,6 +211,139 @@ def sale_del_equipo(carpeta: Path) -> bool:
         return os.stat(ruta).st_dev != os.stat(Path.cwd()).st_dev
     except OSError:
         return ruta.drive.lower() != Path.cwd().resolve().drive.lower()
+
+
+# --- quién puede tocar el respaldo -------------------------------------------
+#
+# El espejo de XML y CDR va sin cifrar a propósito: son los comprobantes, que
+# hay obligación de conservar y tienen que poder leerse sin MINAT ni su llave
+# (la foto de la base sí va cifrada). Lo que los protege es quién puede
+# entrar a la carpeta (reauditoría, REAUD-05). En la PC del desarrollo, la
+# carpeta de OneDrive heredaba "Todos puede borrar" y la lectura de un grupo
+# creado por otra herramienta.
+
+_SISTEMA = "S-1-5-18"
+_ADMINISTRADORES = "S-1-5-32-544"
+
+# Con su ruta completa: un programa que se llame igual y esté antes en el
+# PATH no puede hacerse pasar por ellos.
+_SYSTEM32 = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32"
+_WHOAMI = str(_SYSTEM32 / "whoami.exe")
+_POWERSHELL = str(_SYSTEM32 / "WindowsPowerShell" / "v1.0" / "powershell.exe")
+
+# Se le pasa la ruta por el entorno, no dentro del texto: así una ruta con
+# comillas o espacios no rompe la orden.
+_LEER_PERMISOS = (
+    "$a = Get-Acl -LiteralPath $env:MINAT_RUTA; "
+    "$d = (New-Object System.Security.Principal.NTAccount($a.Owner))"
+    ".Translate([System.Security.Principal.SecurityIdentifier]).Value; "
+    "Write-Output ('DUENO|' + $d); "
+    "foreach ($r in $a.Access) { if ($r.AccessControlType -ne 'Allow') { continue }; "
+    "try { $s = $r.IdentityReference.Translate("
+    "[System.Security.Principal.SecurityIdentifier]).Value } "
+    "catch { $s = $r.IdentityReference.Value }; "
+    "Write-Output ($s + '|' + $r.IdentityReference.Value + '|' + $r.FileSystemRights) }"
+)
+
+
+def _sid_propio() -> str | None:
+    """El SID de quien corre MINAT, en Windows."""
+    salida = subprocess.run(
+        [_WHOAMI, "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=30
+    )
+    partes = salida.stdout.strip().split(",")
+    return partes[-1].strip().strip('"') if salida.returncode == 0 and partes else None
+
+
+def _permisos_windows(carpeta: Path) -> tuple[str | None, list[tuple[str, str]]]:
+    """(SID del dueño, [(SID, nombre)] de quienes tienen algún permiso)."""
+    salida = subprocess.run(
+        [_POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", _LEER_PERMISOS],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, "MINAT_RUTA": str(carpeta)},
+    )
+    if salida.returncode != 0:
+        raise ErrorDeRespaldo(f"No se pudieron leer los permisos de {carpeta}")
+    dueno, reglas = None, []
+    for linea in salida.stdout.splitlines():
+        partes = linea.strip().split("|")
+        if partes[0] == "DUENO" and len(partes) > 1:
+            dueno = partes[1]
+        elif len(partes) >= 2 and partes[0]:
+            reglas.append((partes[0], partes[1]))
+    return dueno, reglas
+
+
+def permisos_abiertos(carpeta: Path) -> list[str]:
+    """Quiénes más pueden tocar el respaldo, además de los que deben.
+
+    Los que deben: el dueño de la carpeta, quien corre MINAT, el sistema y
+    los administradores. Cualquier otro, aunque solo pueda leer o borrar,
+    sale en la lista.
+    """
+    if os.name != "nt":
+        return ["otros usuarios del equipo"] if carpeta.stat().st_mode & 0o077 else []
+    dueno, reglas = _permisos_windows(carpeta)
+    permitidos = {dueno, _sid_propio(), _SISTEMA, _ADMINISTRADORES}
+    return sorted({nombre for sid, nombre in reglas if sid not in permitidos})
+
+
+# Deja de heredar copiando lo heredado, saca los permisos de más (solo los que
+# conceden: las reglas que niegan se quedan) y le da control a quien corre
+# MINAT y al dueño. Con la API de .NET y no con icacls: icacls no puede quitar
+# un SID huérfano (una cuenta que ya no existe), y esos también aparecen.
+_CERRAR_PERMISOS = (
+    "$c = Get-Item -LiteralPath $env:MINAT_RUTA; "
+    "$a = $c.GetAccessControl('Access'); "
+    "$a.SetAccessRuleProtection($true, $true); "
+    "$c.SetAccessControl($a); "
+    "$a = $c.GetAccessControl('Access'); "
+    "$quedan = $env:MINAT_PERMITIDOS -split ','; "
+    "foreach ($r in @($a.Access)) { if ($r.AccessControlType -ne 'Allow') { continue }; "
+    "try { $s = $r.IdentityReference.Translate("
+    "[System.Security.Principal.SecurityIdentifier]).Value } "
+    "catch { $s = $r.IdentityReference.Value }; "
+    "if ($quedan -notcontains $s) { [void]$a.RemoveAccessRuleSpecific($r) } }; "
+    "foreach ($s in ($env:MINAT_CONCEDER -split ',')) { if (-not $s) { continue }; "
+    "$a.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule("
+    "(New-Object System.Security.Principal.SecurityIdentifier($s)), 'FullControl', "
+    "'ContainerInherit,ObjectInherit', 'None', 'Allow'))) }; "
+    "$c.SetAccessControl($a)"
+)
+
+
+def cerrar_permisos(carpeta: Path) -> None:
+    """Saca a quienes no deben entrar, sin tocar lo demás.
+
+    Se conservan las reglas que niegan (OneDrive le niega a Todos borrar su
+    carpeta), y el dueño de la carpeta conserva su acceso aunque MINAT corra
+    con otra cuenta: si no, el cliente de OneDrive dejaría de poder
+    sincronizarla.
+    """
+    if os.name != "nt":
+        os.chmod(carpeta, 0o700)
+        return
+    dueno, _ = _permisos_windows(carpeta)
+    propio = _sid_propio()
+    conceder = [s for s in dict.fromkeys([propio, dueno]) if s]
+    salida = subprocess.run(
+        [_POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", _CERRAR_PERMISOS],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={
+            **os.environ,
+            "MINAT_RUTA": str(carpeta),
+            "MINAT_PERMITIDOS": ",".join([*conceder, _SISTEMA, _ADMINISTRADORES]),
+            "MINAT_CONCEDER": ",".join(conceder),
+        },
+    )
+    if salida.returncode != 0:
+        raise ErrorDeRespaldo(
+            f"No se pudieron cerrar los permisos de {carpeta}: {salida.stderr.strip()[:300]}"
+        )
 
 
 def copiar_base(origen: Path, destino: Path) -> dict:

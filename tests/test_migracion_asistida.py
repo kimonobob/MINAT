@@ -53,13 +53,103 @@ def _negocios(motor) -> list:
         return conexion.execute(text("SELECT ruc FROM negocios")).scalars().all()
 
 
-def test_la_revision_del_codigo_es_la_ultima_migracion():
-    """Si alguien agrega una migración y no sube esto, el .exe anotaría mal la base."""
+def test_la_historia_del_codigo_es_la_de_alembic():
+    """Una migración nueva que no se anote en HISTORIA rompe esta prueba.
+
+    Y al anotarla hay que decidir si es solo de esquema (SOLO_ESQUEMA) o si
+    mueve datos (MUEVEN_DATOS): de eso depende si una base sin revisión se
+    puede completar con crear_tablas o hay que migrarla a mano.
+    """
     from alembic.config import Config
     from alembic.script import ScriptDirectory
 
-    ultima = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
-    assert ultima == migracion.REVISION_DEL_ESQUEMA
+    guion = ScriptDirectory.from_config(Config("alembic.ini"))
+    en_orden = tuple(r.revision for r in reversed(list(guion.walk_revisions())))
+    assert en_orden == migracion.HISTORIA
+    assert guion.get_current_head() == migracion.REVISION_DEL_ESQUEMA
+
+    sin_clasificar = set(migracion.HISTORIA) - migracion.SOLO_ESQUEMA - migracion.MUEVEN_DATOS
+    assert not sin_clasificar, f"clasificar en SOLO_ESQUEMA o MUEVEN_DATOS: {sin_clasificar}"
+    assert not migracion.SOLO_ESQUEMA & migracion.MUEVEN_DATOS, "una sola clase cada una"
+    assert set(migracion.HISTORIA) >= migracion.SOLO_ESQUEMA | migracion.MUEVEN_DATOS
+
+
+def test_una_migracion_sin_clasificar_cuenta_como_de_datos(motor, monkeypatch):
+    """Si alguien la anota en HISTORIA y se olvida de clasificarla, se falla cerrado."""
+    crear_tablas(motor)
+    monkeypatch.setattr(migracion, "HISTORIA", (*migracion.HISTORIA, "0c0c0c0c0c0c"))
+
+    with pytest.raises(migracion.ErrorDeMigracion, match="0c0c0c0c0c0c"):
+        migracion.preparar_base(motor)
+    assert migracion.revision_de(motor) is None, "no se anotó nada"
+
+
+@pytest.mark.parametrize("revision", migracion.HISTORIA[:-1])
+def test_desde_cada_revision_publicada_se_llega_a_la_ultima(tmp_path, revision):
+    """Cada versión que se instaló alguna vez tiene su revisión; todas suben."""
+    (tmp_path / "data").mkdir()
+    motor = create_engine(f"sqlite:///{(tmp_path / 'data' / 'minat.db').as_posix()}")
+    try:
+        _alembic_hasta(motor, revision)
+
+        resultado = migracion.preparar_base(motor)
+
+        assert (resultado.como, resultado.antes) == ("alembic", revision)
+        assert migracion.revision_de(motor) == migracion.REVISION_DEL_ESQUEMA
+        assert migracion.faltantes(motor) == []
+        assert resultado.copia.is_file()
+    finally:
+        motor.dispose()
+
+
+@pytest.mark.parametrize("revision", migracion.HISTORIA[:-1])
+def test_una_base_sin_anotar_de_cada_revision_se_completa(tmp_path, revision):
+    """Las del .exe viejo: el esquema de una versión, sin alembic_version."""
+    (tmp_path / "data").mkdir()
+    motor = create_engine(f"sqlite:///{(tmp_path / 'data' / 'minat.db').as_posix()}")
+    try:
+        _alembic_hasta(motor, revision)
+        with motor.begin() as conexion:
+            conexion.execute(text("DROP TABLE alembic_version"))
+
+        resultado = migracion.preparar_base(motor)
+
+        assert (resultado.como, resultado.antes) == ("reconciliada", None)
+        assert migracion.revision_de(motor) == migracion.REVISION_DEL_ESQUEMA
+        assert migracion.faltantes(motor) == []
+    finally:
+        motor.dispose()
+
+
+def test_sin_alembic_una_base_atrasada_no_se_toca(motor, monkeypatch):
+    """Antes se reconciliaba a mano y se anotaba la última: ahora no se adivina."""
+    _alembic_hasta(motor, "5e3a1c8f2b64")
+    monkeypatch.setattr(migracion, "carpeta_de_migraciones", lambda: None)
+
+    with pytest.raises(migracion.ErrorDeMigracion, match="no trae las migraciones"):
+        migracion.preparar_base(motor)
+    assert migracion.revision_de(motor) == "5e3a1c8f2b64"
+
+
+def test_una_base_sin_revision_no_se_salta_una_migracion_de_datos(motor, monkeypatch):
+    crear_tablas(motor)
+    monkeypatch.setattr(migracion, "SOLO_ESQUEMA", frozenset(migracion.HISTORIA[:-1]))
+
+    with pytest.raises(migracion.ErrorDeMigracion, match="mueven datos"):
+        migracion.preparar_base(motor)
+    assert migracion.revision_de(motor) is None, "no se anotó nada"
+
+
+def test_una_revision_desconocida_no_se_toca(motor):
+    """Una base de una versión más nueva, o de otra rama: bajarla rompería todo."""
+    crear_tablas(motor)
+    with motor.begin() as conexion:
+        conexion.execute(text("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL)"))
+        conexion.execute(text("INSERT INTO alembic_version VALUES ('ffffffffffff')"))
+
+    with pytest.raises(migracion.ErrorDeMigracion, match="no conoce"):
+        migracion.preparar_base(motor)
+    assert migracion.revision_de(motor) == "ffffffffffff"
 
 
 def test_una_base_nueva_queda_completa_y_anotada(motor):

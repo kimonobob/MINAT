@@ -1245,7 +1245,7 @@ def configurar_fuente_de_actualizaciones(cambio: FuenteDeActualizaciones, alc: O
     nada -de ahí solo puede venir una actualización legítima de MINAT, o
     ninguna-.
     """
-    from app.core import entorno
+    from app.core import actualizacion, entorno
 
     _exigir(alc, Permiso.ADMINISTRAR)
     origen = cambio.origen.strip().rstrip("/")
@@ -1253,6 +1253,13 @@ def configurar_fuente_de_actualizaciones(cambio: FuenteDeActualizaciones, alc: O
     if not origen:  # vaciar: se apaga el actualizador
         valores = {"MINAT_ACTUALIZACION_URL": "", "MINAT_REPO_ACTUALIZACIONES": ""}
     elif origen.startswith(("http://", "https://")):
+        # La firma cuida lo que se instala; esto cuida a dónde va el servidor.
+        motivo = actualizacion.motivo_para_no_ir(origen)
+        if motivo:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Esa dirección no sirve como fuente de actualizaciones: {motivo}.",
+            )
         valores = {"MINAT_ACTUALIZACION_URL": origen, "MINAT_REPO_ACTUALIZACIONES": ""}
     elif _REPO_GITHUB.match(origen):
         valores = {"MINAT_ACTUALIZACION_URL": "", "MINAT_REPO_ACTUALIZACIONES": origen}

@@ -34,6 +34,21 @@ from app.core import servidor
 from app.core.config import settings
 
 
+def opciones_de_uvicorn() -> dict:
+    """Cómo trata uvicorn las cabeceras de un proxy, y su registro de accesos.
+
+    Con proxy delante, la IP real y el esquema llegan en X-Forwarded-For y
+    X-Forwarded-Proto. Se les cree solo si vienen de APP_PROXY_IPS: antes se
+    les creía viniendo de cualquiera ("*"), y un cliente que llegara directo
+    al servicio podía decir que venía por HTTPS o desde otra IP.
+    """
+    return {
+        "proxy_headers": settings.APP_PROXY,
+        "forwarded_allow_ips": settings.APP_PROXY_IPS if settings.APP_PROXY else None,
+        "access_log": settings.es_desarrollo,
+    }
+
+
 def main() -> None:
     host, puerto = settings.APP_HOST, settings.APP_PORT
 
@@ -73,13 +88,18 @@ def main() -> None:
     if resultado.como not in ("nada", "nueva"):
         print(f"Base actualizada a {resultado.despues}. Copia previa: {resultado.copia}")
 
-    opciones = {
-        # Con proxy delante, la IP real llega en X-Forwarded-For. Sin esto el
-        # registro de accesos anotaría siempre la del proxy.
-        "proxy_headers": settings.APP_PROXY,
-        "forwarded_allow_ips": "*" if settings.APP_PROXY else None,
-        "access_log": settings.es_desarrollo,
-    }
+    # En producción, lo que no puede faltar (app/core/preparacion.py). Fuera
+    # de producción no bloquea nada.
+    from app.core.preparacion import bloqueos_de_arranque
+
+    bloqueos = bloqueos_de_arranque()
+    if bloqueos:
+        print("ERROR: MINAT no está listo para atender en producción:", file=sys.stderr)
+        for bloqueo in bloqueos:
+            print(f"  - {bloqueo.como_texto()}", file=sys.stderr)
+        raise SystemExit(1)
+
+    opciones = opciones_de_uvicorn()
 
     if settings.MINAT_RED_LOCAL:
         try:

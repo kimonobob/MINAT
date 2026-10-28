@@ -1,0 +1,45 @@
+# Lo mismo que se corre a mano antes de publicar (docs/RELEASE_CHECKLIST.md),
+# en cada subida: estilo, la suite con cobertura, avisos de seguridad en las
+# dependencias y análisis estático del código (python -m scripts.auditar).
+# Falla si un paquete que corre en el servidor o en el .exe tiene avisos, si
+# bandit encuentra algo medio o alto sin justificar, o si una prueba falla.
+# No despliega nada ni habla con SUNAT: las pruebas BETA quedan excluidas.
+
+name: Calidad
+
+on:
+  push:
+    branches: [main, minat-1.0]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  calidad:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Dependencias, las mismas versiones con que pasó la suite
+        run: python -m pip install -r requirements-lock.txt
+
+      - name: Estilo
+        run: |
+          python -m ruff check app tests scripts despliegue run.py
+          python -m ruff format --check app tests scripts despliegue run.py
+
+      - name: Suite, cobertura, dependencias y análisis del código
+        run: python -m scripts.auditar
+
+      - name: Guardar el informe
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: analisis
+          path: docs/analisis/

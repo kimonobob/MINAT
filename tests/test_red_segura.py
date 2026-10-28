@@ -307,3 +307,43 @@ def test_si_alguien_decidio_cerrar_la_red_se_respeta(tmp_path, monkeypatch):
     texto = (tmp_path / ".env").read_text(encoding="utf-8")
     assert "MINAT_RED_LOCAL=false" in texto
     assert "MINAT_RED_LOCAL=true" not in texto
+
+
+# --- el proxy: a quién se le cree (REAUD-03) --------------------------------
+
+
+def test_uvicorn_le_cree_solo_al_proxy_declarado(monkeypatch):
+    import run
+
+    monkeypatch.setattr(settings, "APP_PROXY", True)
+    monkeypatch.setattr(settings, "APP_PROXY_IPS", "10.0.0.5")
+    assert run.opciones_de_uvicorn()["forwarded_allow_ips"] == "10.0.0.5"
+
+    monkeypatch.setattr(settings, "APP_PROXY", False)
+    assert run.opciones_de_uvicorn()["proxy_headers"] is False
+
+
+def test_un_cliente_directo_no_puede_decir_que_viene_por_https(app_de_produccion, monkeypatch):
+    """Con "*", cualquiera que llegara directo al servicio decía venir por HTTPS."""
+    from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
+
+    monkeypatch.setattr(settings, "APP_PROXY_IPS", "127.0.0.1")
+    envuelta = ProxyHeadersMiddleware(app_de_produccion, trusted_hosts=settings.APP_PROXY_IPS)
+    mentira = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "127.0.0.1"}
+
+    directo = TestClient(envuelta, client=("203.0.113.9", 50000))
+    assert directo.get("/api/v1/health", headers=mentira).status_code == 403
+
+    proxy = TestClient(envuelta, client=("127.0.0.1", 50000))
+    verdad = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "203.0.113.9"}
+    assert proxy.get("/api/v1/health", headers=verdad).status_code == 200
+
+
+def test_revisar_produccion_marca_un_proxy_que_le_cree_a_cualquiera(monkeypatch):
+    from scripts import revisar_produccion as rp
+
+    monkeypatch.setattr(settings, "APP_PROXY", True)
+    monkeypatch.setattr(settings, "APP_PROXY_IPS", "*")
+    revision = rp.Revision()
+    rp.revisar_exposicion(revision)
+    assert ("GRAVE", "APP_PROXY_IPS") in {(e.strip(), t) for e, t, _ in revision.hallazgos}

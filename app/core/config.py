@@ -55,6 +55,12 @@ class Settings(BaseSettings):
     # que se le antoje.
     APP_PROXY: bool = False
 
+    # Desde qué direcciones se creen esas cabeceras: la del proxy, separadas
+    # por comas (IP o red, "10.0.0.5,10.0.0.0/24"). Por defecto, el proxy en
+    # el mismo equipo. "*" le cree a cualquiera, y un cliente que llegue
+    # directo podría hacerse pasar por HTTPS: revisar_produccion lo marca.
+    APP_PROXY_IPS: str = "127.0.0.1"
+
     DATABASE_URL: str = "sqlite:///./data/minat.db"
 
     # A qué SUNAT se le habla. Tres valores, y nada más:
@@ -232,7 +238,7 @@ class Settings(BaseSettings):
     # `app/core/licencia.py`.
     MINAT_EXIGIR_LICENCIA: bool | None = None
 
-    @field_validator("MINAT_EXIGIR_LICENCIA", mode="before")
+    @field_validator("MINAT_EXIGIR_LICENCIA", "MINAT_ACTUALIZACION_RED_PRIVADA", mode="before")
     @classmethod
     def _vacio_es_sin_decir(cls, valor):
         # "MINAT_EXIGIR_LICENCIA=" en el .env es no haber dicho nada, no un
@@ -251,6 +257,13 @@ class Settings(BaseSettings):
     # PC de desarrollo sirve la carpeta y el equipo la baja por la red o
     # Tailscale. Si está puesta, tiene prioridad sobre el repositorio.
     MINAT_ACTUALIZACION_URL: str = ""
+
+    # Si las actualizaciones pueden venir de la red del local o de Tailscale
+    # (http://192.168.1.36:9000). Sin decir nada: sí en beta, que es como se
+    # prueba desde la PC de desarrollo, y no en producción, que actualiza
+    # desde GitHub. Nunca a 127.0.0.1 ni a direcciones internas como
+    # 169.254.169.254. Va en el .env: la consola no lo puede cambiar.
+    MINAT_ACTUALIZACION_RED_PRIVADA: bool | None = None
 
     # Ruta a la llave privada de firma, SOLO en la máquina del maestro. Si
     # está presente, la consola puede generar códigos de activación y

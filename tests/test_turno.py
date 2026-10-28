@@ -8,8 +8,18 @@ valían dentro de cada proceso.
 import subprocess
 import sys
 import textwrap
+import time
 
 from app.core.turno import Turno
+
+
+def _tomar_antes_de(turno: Turno, segundos: float) -> bool:
+    limite = time.monotonic() + segundos
+    while not turno.tomar():
+        if time.monotonic() > limite:
+            return False
+        time.sleep(0.1)
+    return True
 
 
 def test_el_turno_lo_tiene_uno_solo(tmp_path):
@@ -43,7 +53,13 @@ def test_tareas_distintas_no_se_estorban(tmp_path):
 
 
 def test_si_el_otro_proceso_muere_el_turno_queda_libre(tmp_path):
-    """El candado es del sistema: un proceso que muere no lo deja tomado."""
+    """El candado es del sistema: un proceso que muere no lo deja tomado.
+
+    Windows lo suelta cuando puede (así documenta LockFileEx), no en el
+    instante en que el proceso termina: con la máquina cargada tarda un poco.
+    En MINAT eso es tomarlo en la ronda siguiente; acá, reintentar unos
+    segundos.
+    """
     codigo = textwrap.dedent(
         f"""
         import sys, time
@@ -62,7 +78,7 @@ def test_si_el_otro_proceso_muere_el_turno_queda_libre(tmp_path):
         assert not aqui.tomar(), "mientras el otro vive, es suyo"
         otro.kill()
         otro.wait(timeout=10)
-        assert aqui.tomar(), "muerto el otro, se puede tomar"
+        assert _tomar_antes_de(aqui, 10), "muerto el otro, se puede tomar"
         aqui.soltar()
     finally:
         if otro.poll() is None:

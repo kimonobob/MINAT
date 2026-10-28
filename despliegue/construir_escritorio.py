@@ -20,6 +20,11 @@ Cada bandera tapa un fallo concreto:
   Windows. Es la pieza que dibuja la ventana en Windows 10 y 11.
 - `--collect-submodules uvicorn` / `app`: lo que se carga por nombre en
   tiempo de ejecución y el empaquetador no rastrea.
+- `--add-data migraciones` + `alembic.ini` + Alembic: sin ellos el .exe no
+  podía poner al día una base anotada en una revisión vieja, y la
+  reconciliaba a mano sin correr las migraciones (reauditoría, REAUD-02).
+  Las migraciones se cargan desde archivos, así que Alembic va entero.
+- `scripts.revisar_produccion`: la revisión que corre en cada arranque.
 
 Construye para el sistema donde se corre: en Windows da un .exe de Windows.
 No se puede generar el de Windows desde otro sistema —límite de PyInstaller—
@@ -56,7 +61,20 @@ def _ruta_del_chifa() -> Path | None:
     return None
 
 
-def main() -> int:
+def main(argumentos: list[str] | None = None) -> int:
+    import argparse
+
+    lector = argparse.ArgumentParser(description="Construye MINAT.exe")
+    lector.add_argument(
+        "--salida",
+        type=Path,
+        default=RAIZ / "dist",
+        help="dónde dejar el .exe (por defecto dist/). Para probar una construcción "
+        "sin pisar la que se reparte.",
+    )
+    args = lector.parse_args(argumentos)
+    salida = args.salida.resolve()
+
     if sys.platform != "win32":
         print("Aviso: la ventana nativa es para Windows. En otro sistema el .exe")
         print("se construye pero la ventana puede no comportarse igual.\n")
@@ -88,6 +106,12 @@ def main() -> int:
         "PyInstaller",
         "--noconfirm",
         "--clean",
+        "--distpath",
+        str(salida),
+        "--workpath",
+        str(
+            RAIZ / "build" if salida == RAIZ / "dist" else salida.parent / f"{salida.name}-trabajo"
+        ),
         "--onefile",
         "--name",
         "MINAT",
@@ -98,6 +122,10 @@ def main() -> int:
         f"{web}{sep}app/web",
         "--add-data",
         f"{icono}{sep}.",
+        "--add-data",
+        f"{RAIZ / 'migraciones'}{sep}migraciones",
+        "--add-data",
+        f"{RAIZ / 'alembic.ini'}{sep}.",
         *interfaz_arg,
         "--collect-all",
         "webview",
@@ -115,6 +143,12 @@ def main() -> int:
         "cryptography",
         "--hidden-import",
         "clr",
+        "--collect-submodules",
+        "alembic",
+        "--hidden-import",
+        "logging.config",
+        "--hidden-import",
+        "scripts.revisar_produccion",
         str(RAIZ / "despliegue" / "escritorio_app.py"),
     ]
 
@@ -124,7 +158,7 @@ def main() -> int:
         print("\nLa construcción falló. Revisa el detalle de arriba.")
         return resultado.returncode
 
-    exe = RAIZ / "dist" / ("MINAT.exe" if sys.platform == "win32" else "MINAT")
+    exe = salida / ("MINAT.exe" if sys.platform == "win32" else "MINAT")
     print("\n" + "=" * 58)
     print("Listo:", exe)
     print("Doble clic y se abre la ventana de MINAT. Sin consola.")
