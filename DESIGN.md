@@ -1,19 +1,24 @@
 ---
 name: MINAT
 description: Interfaz de facturación clara y consistente para Caja y administración.
+aprobada: "2026-10-28"
 colors:
-  space-indigo: "#2b2d42"
-  lavender-grey: "#8d99ae"
-  platinum: "#edf2f4"
-  strawberry-red: "#ef233c"
-  flag-red: "#d90429"
+  azul-principal: "#1e2a44"
+  azul-activo: "#3b82f6"
+  azul-claro: "#22d3ee"
+  gris-suave: "#e5e7eb"
+  gris-oscuro: "#0f172a"
+tonos-de-trabajo:
+  azul-de-boton: "#2563eb"
+  celeste: "#93c5fd"
+  rojo-critico: "#dc2626"
 typography:
   display:
-    fontFamily: "Montserrat, sans-serif"
+    fontFamily: "Poppins, sans-serif"
     fontSize: "35px"
     fontWeight: 700
   body:
-    fontFamily: "Montserrat, sans-serif"
+    fontFamily: "Poppins, sans-serif"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.5
@@ -22,16 +27,16 @@ rounded:
   md: "4px"
 components:
   button-primary:
-    backgroundColor: "{colors.space-indigo}"
-    textColor: "{colors.platinum}"
+    backgroundColor: "{tonos-de-trabajo.azul-de-boton}"
+    textColor: "#ffffff"
     rounded: "{rounded.sm}"
   button-danger:
-    backgroundColor: "{colors.flag-red}"
-    textColor: "{colors.platinum}"
+    backgroundColor: "{tonos-de-trabajo.rojo-critico}"
+    textColor: "#ffffff"
     rounded: "{rounded.sm}"
   input:
-    backgroundColor: "{colors.platinum}"
-    textColor: "{colors.space-indigo}"
+    backgroundColor: "#ffffff"
+    textColor: "{colors.gris-oscuro}"
     rounded: "{rounded.sm}"
 ---
 
@@ -39,111 +44,86 @@ components:
 
 ## Overview
 
-**Creative North Star: “Tinta y papel, sin efectos.”**
+La identidad vigente es la que aprobó el dueño de MINAT el **28 de octubre de 2026**: azules y grises, letra Poppins y el quipu con los nudos en anillo. Reemplaza a la anterior (Montserrat, índigo, lavanda y dos rojos), que este archivo describía hasta esa fecha.
 
-MINAT usa una interfaz de trabajo sobria y directa. Montserrat mantiene una sola voz tipográfica en Caja, Central y Consola. La jerarquía viene del tamaño, el peso y el espacio; los datos y controles conservan formas familiares.
-
-Las superficies son opacas y planas. El fondo y los paneles usan Platinum; líneas Lavender Grey separan grupos; Space Indigo lleva la navegación, el texto y las acciones principales. Los dos rojos tienen usos puntuales y reconocibles. No se agregan degradados, transparencias ni sombras.
+**Dónde está aplicada:** la consola (`app/web/consola/`). **Dónde falta:** la caja (`app/web/caja/`) y el tablero central (`app/web/central/`) siguen con Montserrat y la paleta anterior. Pasarlas es un trabajo aparte, que en la caja se prueba en la pantalla del local antes de publicarlo (y subiendo el `?v=` de sus archivos).
 
 **Key Characteristics:**
-- Una familia tipográfica: Montserrat, servida localmente.
-- Cinco colores opacos con funciones definidas.
+- Una familia tipográfica: Poppins, servida localmente desde `app/web/marca/fonts/` (licencia OFL incluida), para que nada dependa de internet.
+- Un marco en Azul Principal (barra lateral y cabecera) alrededor de una página Gris Suave con tarjetas blancas.
+- El rojo no es de la marca: se reserva para lo crítico y lo rechazado.
 - Bordes sólidos y esquinas de 4 px en vez de sombras.
-- Caja y administración con la misma prioridad visual.
 
 ## Colors
 
-La paleta combina tinta azul oscura, gris lavanda y un fondo frío claro; los rojos se reservan para atención y foco.
+### La marca
+- **Azul Principal** (#1e2a44): barra lateral, cabecera y texto fuerte. Letra blanca encima: 14,3:1.
+- **Azul Activo** (#3b82f6): lo que se puede tocar, el anillo de foco y los acentos. Con letra blanca da 3,7:1: no alcanza para texto chico, por eso los botones usan el tono de trabajo de abajo.
+- **Azul Claro** (#22d3ee): acentos sobre el Azul Principal (el nudo del menú, la barra de nudos de hoy).
+- **Gris Suave** (#e5e7eb): el fondo de la página.
+- **Gris Oscuro** (#0f172a): el texto. Sobre Gris Suave: 14,4:1.
 
-### Primary
-- **Space Indigo** (#2b2d42): texto, navegación activa y acciones principales.
-
-### Secondary
-- **Lavender Grey** (#8d99ae): bordes, divisores y estados secundarios. Para texto pequeño se combina con Space Indigo, no se coloca solo sobre Platinum.
-
-### Tertiary
-- **Strawberry Red** (#ef233c): anillo de foco visible y acentos de interacción que no llevan texto.
-- **Flag Red** (#d90429): texto de rechazo y acciones destructivas sobre fondo Platinum.
-
-### Neutral
-- **Platinum** (#edf2f4): fondo de aplicación, paneles, campos y texto sobre Space Indigo o Flag Red.
+### Tonos de trabajo
+Salen de la marca y existen por contraste, no por gusto:
+- **Azul de botón** (#2563eb): el fondo de las acciones principales. Letra blanca: 5,2:1.
+- **Celeste** (#93c5fd): etiquetas y texto secundario sobre el Azul Principal (7,9:1), y botones secundarios con letra Azul Principal.
+- **Rojo crítico** (#dc2626): la etiqueta "Crítica", la cuerda de las alertas graves, los rechazos y las acciones que destruyen.
 
 ### Named Rules
-**The Five-Color Rule.** Usa los cinco valores de paleta definidos; evita introducir tonos auxiliares.
-
-**The Red Has a Job Rule.** Flag Red comunica rechazo o acción destructiva. Strawberry Red marca el foco del teclado.
+**The Red Has a Job Rule.** El rojo dice "crítico" o "rechazado" y nada más. Si aparece en adornos, deja de significar eso.
 
 ## Typography
 
-**Display Font:** Montserrat (archivo variable local, con respaldo sans-serif)
-**Body Font:** Montserrat (archivo variable local, con respaldo sans-serif)
-**Label/Mono Font:** Montserrat; también se usa para importes, fechas, RUC y códigos.
-
-**Character:** Montserrat conserva una lectura familiar y pareja entre tareas, cifras y formularios. No se mezcla con una familia monoespaciada ni con otra fuente de titulares.
+**Display, Body y Label:** Poppins (Regular, Medium, SemiBold y Bold, archivos locales, con respaldo sans-serif). También para importes, fechas, RUC y códigos.
 
 ### Hierarchy
-- **Display** (700, 35 px): nombre MINAT y títulos de mayor peso.
-- **Headline** (600–700, 16–22 px): nombre de pantalla, sección o cifra que guía la lectura.
+- **Display** (700, 35 px): nombre MINAT.
+- **Headline** (600–700, 16–22 px): nombre de pantalla o cifra que guía la lectura.
 - **Title** (600, 13–16 px): encabezados de grupos y contenido.
-- **Body** (400, 14 px, 1.5): texto operativo y controles.
-- **Label** (400–600, 10–12 px en plantillas existentes): etiquetas y metadatos compactos. Para nuevas superficies, usa al menos 11 px cuando la etiqueta sea funcional.
-
-### Named Rules
-**The One-Font Rule.** Mantén Montserrat en todas las superficies, incluyendo cifras, etiquetas, botones y la marca.
+- **Body** (400, 14 px, 1,5): texto operativo y controles.
+- **Label** (600–700, 9,5–12 px): etiquetas en mayúsculas con espaciado; en superficies nuevas, al menos 11 px cuando la etiqueta sea funcional.
 
 ## Layout
 
-Caja presenta el pedido y el recibo térmico en dos columnas; a menos de 900 px se apilan. Central usa una lista de negocios con campos ordenados para comparar su estado. Consola organiza la navegación a un lado y el contenido en el área principal; en ventanas estrechas cambia a navegación móvil y apila las áreas. Conserva los puntos de quiebre propios de cada pantalla.
+La consola organiza la navegación a la izquierda y el contenido en el área principal; a menos de 1000 px pasa a una barra de navegación horizontal en Azul Principal y apila las áreas. Caja y Central conservan sus puntos de quiebre.
 
 ## Elevation & Depth
 
-La interfaz no usa sombras ni elevación. Los límites de los paneles, campos y barras se marcan con líneas sólidas Lavender Grey o Space Indigo. No simules profundidad con halo, desenfoque ni color semitransparente.
-
-### Named Rules
-**The Flat Surface Rule.** Usa fondo opaco, borde sólido y separación por espacio; no añadas sombras.
+Sin sombras ni elevación: los paneles se separan con borde de 1 px (#d1d5db) y espacio. Sin desenfoque ni color semitransparente.
 
 ## Shapes
 
-Las esquinas visibles usan radio de 4 px. Los controles, etiquetas, campos y paneles comparten esa forma compacta. Las líneas son de 1 px salvo los indicadores de foco, que usan un contorno sólido de 2 px.
+Esquinas de 4 px en controles, etiquetas, campos y paneles. Líneas de 1 px; el foco usa un contorno sólido de 2 px.
 
 ## Components
 
 ### Buttons
-- **Shape:** esquinas compactas (4 px).
-- **Primary:** Space Indigo con texto Platinum.
-- **Destructive:** Flag Red con texto Platinum.
-- **Hover / Focus:** el foco de teclado usa un contorno Strawberry Red sólido; los estados hover cambian a colores de la paleta sin opacidad.
+- **Primary:** Azul de botón con letra blanca. Al pasar encima, celeste con letra Azul Principal.
+- **Secondary:** celeste con letra Azul Principal.
+- **Destructive:** Rojo crítico con letra blanca.
+- **Focus:** contorno Azul Activo de 2 px.
 
 ### Chips
-- **Style:** fondo Platinum, texto Space Indigo y borde Lavender Grey.
-- **State:** el estado se indica con texto y un borde; Flag Red se reserva para rechazo o una acción destructiva.
+- **Gravedad:** "Crítica" rellena de rojo; "Grave" con borde rojo; "Media" celeste; "Leve" con borde celeste.
+- **Estado de una alerta:** "Nueva" con borde Azul Principal; asignada, celeste; pospuesta, borde celeste.
 
 ### Cards / Containers
-- **Corner Style:** 4 px.
-- **Background:** Platinum.
-- **Shadow Strategy:** ninguna; se separan con borde Lavender Grey.
-- **Border:** 1 px sólido.
-
-### Inputs / Fields
-- **Style:** fondo Platinum, texto Space Indigo y borde sólido.
-- **Focus:** contorno Strawberry Red de 2 px.
-- **Disabled:** usa un relleno Lavender Grey opaco y conserva texto Space Indigo.
+- **Background:** blanco sobre Gris Suave.
+- **Border:** 1 px sólido #d1d5db; las alertas llevan además una cuerda de 5 px a la izquierda, del color de su gravedad.
 
 ### Navigation
-- **Style:** Montserrat sobre Platinum.
-- **Active:** fondo Space Indigo y texto Platinum.
-- **Responsive:** Consola pasa de barra lateral a navegación móvil; Caja y Central apilan su contenido en pantallas pequeñas.
+- **Barra lateral:** Azul Principal con letra blanca. Un hilo celeste baja por el menú, como una cuerda del quipu.
+- **Activa:** Azul de botón con letra blanca y un nudo Azul Claro sobre el hilo.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** sirve Montserrat desde `app/web/marca/fonts/` para que Caja no dependa de Internet.
-- **Do** usa Space Indigo sobre Platinum para el texto normal.
-- **Do** reserva Strawberry Red para un foco visible y Flag Red para rechazos o acciones destructivas.
-- **Do** separa las superficies con bordes de 1 px y espacio.
+- **Do** sirve Poppins desde `app/web/marca/fonts/`.
+- **Do** usa Gris Oscuro sobre blanco o Gris Suave para el texto normal.
+- **Do** reserva el rojo para lo crítico y lo rechazado.
+- **Do** comprueba el contraste de un color nuevo antes de usarlo como letra.
 
 ### Don't:
-- **Don't** uses transparencia, opacidad decorativa, desenfoque, vidrio, degradados o sombras.
-- **Don't** mezcles otra familia tipográfica con Montserrat.
-- **Don't** uses Lavender Grey como texto pequeño sobre Platinum.
-- **Don't** añadas colores fuera de esta paleta a las interfaces.
+- **Don't** pongas letra chica blanca sobre Azul Activo (3,7:1): usa el Azul de botón.
+- **Don't** uses sombras, degradados, vidrio ni transparencias decorativas.
+- **Don't** mezcles otra familia tipográfica con Poppins en la consola.

@@ -74,7 +74,7 @@ Hoy el local manda un "parte" con su estado cada 10 minutos (IMPLEMENTADO). Para
 
 ### Base de datos
 
-- **Local: SQLite** con WAL. La concurrencia está probada (8 hilos, sin números repetidos). Alcanza para un local con varias cajas.
+- **Local: SQLite** con WAL. La concurrencia está probada (8 hilos, sin números repetidos). Alcanza para un local con varias cajas: medida el 28/10/2026 con uvicorn por TCP y SUNAT simulada, 20 cajas emitiendo a la vez y 5 sin pausa durante un minuto (1369 boletas) no dieron errores ni repitieron o saltaron números, y la memoria no creció (`docs/analisis/carga-2026-10-28.md`). Con SUNAT real cada boleta suma lo que tarde SUNAT en contestar.
 - **Central: PostgreSQL** (`psycopg` ya está en `requirements.txt`). PENDIENTE: correr la suite contra PostgreSQL en CI antes de usarlo.
 
 ### Tareas de fondo con varios procesos

@@ -18,7 +18,7 @@ Estados: **IMPLEMENTADO** (con prueba), **PENDIENTE**, **BLOQUEADO**.
 | 8 | Validación de entradas | Pydantic con `extra="forbid"` en lo que llega a la API | IMPLEMENTADO |
 | 9 | Inyección SQL | SQLAlchemy con parámetros; el único SQL en texto (`reservar_correlativo`) usa parámetros con nombre | IMPLEMENTADO |
 | 10 | CORS restrictivo | Solo orígenes configurados y la red local; sin credenciales | IMPLEMENTADO |
-| 11 | SSRF | La fuente de actualizaciones acepta cualquier URL de un administrador de negocio. El manifiesto va firmado, así que no se puede colar código, pero el servidor hace la petición | PENDIENTE |
+| 11 | SSRF | Cada pedido del actualizador, redirecciones incluidas, pasa por una regla: nunca a este equipo (127.x) ni a direcciones internas (169.254.x, multicast); hacia internet solo por HTTPS; la red del local o Tailscale, solo en beta o si el `.env` lo permite (`MINAT_ACTUALIZACION_RED_PRIVADA`). Se mira a qué IP resuelve el nombre. La consola rechaza una fuente que no pase la regla | IMPLEMENTADO (REAUD-04) |
 | 12 | XXE y parsers XML | Todo XML que llega de afuera pasa por `xml_seguro.leer`. Probado con un ataque real contra un archivo | IMPLEMENTADO (`a4e13b8`) |
 | 13 | Rutas administrativas | Auditoría automática de las 70 rutas. Se corrigieron el central y la configuración de consulta | IMPLEMENTADO (`12c32f1`) |
 | 14 | Tokens y sesiones | En la base solo la huella de la sesión; vencen a las 8 horas sin uso | IMPLEMENTADO |
@@ -50,6 +50,7 @@ Ahora:
 - **Fuera de desarrollo, HTTP plano solo desde este mismo equipo.** Una petición HTTP que llega de otra IP recibe 403, aunque alguien abra el puerto a mano. Detrás de un proxy declarado (`APP_PROXY`), vale el esquema que el proxy informa.
 - **La cookie de sesión lleva `Secure`**, salvo en la ventana de esta misma PC (HTTP a `127.0.0.1`, que no sale de la máquina).
 - `run.py` se niega a arrancar con HTTP en `0.0.0.0` fuera de desarrollo y sin proxy. Antes avisaba y arrancaba igual.
+- Detrás de un proxy, sus cabeceras (IP real y esquema) se creen solo si vienen de `APP_PROXY_IPS` (por defecto `127.0.0.1`). Antes se les creía viniendo de cualquiera, y un cliente que llegara directo podía decir que venía por HTTPS (REAUD-03). `revisar_produccion` marca GRAVE un `*`.
 
 Probado en `tests/test_red_segura.py` y, de punta a punta, con el servidor de verdad: HTTPS por la IP de la red valida contra la autoridad local, sin ella la conexión se rechaza, y por HTTP en la IP de la red nadie escucha.
 
@@ -81,6 +82,8 @@ No se movió ni se tocó tu llave: es una decisión tuya, y hacerlo a medias dej
 
 La foto de la base (`MINAT_RESPALDO_RUTA/base/*.db.gz.cifrado`) va **cifrada entera** con una llave que sale de la maestra (HKDF; no es la maestra misma). Adentro, además, la contraseña de cada certificado, la Clave SOL y las llaves de las cajas siguen cifradas con la maestra. La llave no va en el respaldo, a propósito: un respaldo que se filtra no tiene que traer con qué abrirlo.
 
+**Quién entra a la carpeta del respaldo** (REAUD-05). El espejo de XML y CDR va sin cifrar a propósito: son los comprobantes, que hay obligación de conservar y tienen que poder leerse sin MINAT ni su llave. Lo que los protege es la carpeta: solo el dueño, quien corre MINAT, el sistema y los administradores. `python -m scripts.proteger_respaldo --aplicar` saca a los demás sin tocar las reglas que niegan (OneDrive le niega a Todos borrar su carpeta). En producción, MINAT no arranca si alguien más puede entrar, y `revisar_produccion` lo marca. En la PC del desarrollo la carpeta heredaba la lectura de un grupo creado por otra herramienta (`CodexSandboxUsers`); se cerró el 28/10/2026. En OneDrive, además, la cuenta: con segundo factor y sin compartir la carpeta.
+
 La consecuencia hay que saberla antes del desastre, no después: **sin la llave maestra original, la foto de la base no se abre.** No se recupera la numeración, ni los negocios, ni las cuentas; solo queda el espejo de XML y CDR, que va sin cifrar. La restauración lo dice ("la foto está cifrada con otra llave maestra") sin mostrar nunca un secreto. `MINAT_RESPALDO_CIFRADO=false` vuelve a la foto sin cifrar: es una decisión de quien opera, no un arreglo.
 
 En el `.exe`, MINAT genera la llave sola la primera vez y la guarda en `MINAT-datos/.env`. El dueño ni sabe que existe. Por eso, al instalar cada local:
@@ -106,6 +109,8 @@ Revisión del 28 de octubre de 2026 (MIN-11), con las herramientas en un entorno
 - **Secretos en el historial de git** (26 commits, todas las ramas): nunca entró un `.pfx`, un `.pem` ni un `.env`, ni una llave de administración, llave maestra, Clave SOL o token. Las dos coincidencias son texto de este documento y un script que imprime una variable.
 - `pypdf` está instalado pero MINAT no lo usa; se recomienda desinstalarlo.
 - Las versiones exactas probadas están en `requirements-lock.txt` (se regenera con `python -m scripts.congelar_dependencias`).
+
+Desde el 28/10/2026 las herramientas son parte del proyecto (`requirements-dev.txt`) y corren juntas con `python -m scripts.auditar`, que deja un informe con fecha en `docs/analisis/` y falla si hay avisos en paquetes de producción, hallazgos medios o altos de bandit, o pruebas que no pasan. Lo mismo corre en cada subida a GitHub (`.github/workflows/calidad.yml`; todavía no corrió allá: el repositorio no se subió desde que se agregó). Cuenta como producción lo de `requirements.txt` y la ventana del `.exe` (`pywebview`), con todo lo que arrastran. En el informe del 28/10 los únicos avisos son de paquetes de desarrollo: `pillow` (la prueba del QR y el ícono) y `filelock`, que llega con el mismo `pip-audit`. Las versiones que los corrigen no existen para Python 3.10: se actualizan junto con Python.
 
 No es una prueba de penetración ni una certificación OWASP ASVS: es lo que se puede comprobar con herramientas sobre el código.
 

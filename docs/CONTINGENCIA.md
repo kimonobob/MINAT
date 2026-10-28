@@ -49,6 +49,10 @@ Si no está claro qué dato está mal, avisar a soporte antes de emitir de nuevo
 - Correr `python -m scripts.revisar_produccion` (soporte), sobre todo por el vencimiento del certificado.
 - El contador declara con las ventas del mes (pantalla **Contabilidad**). MINAT emite e informa; **la declaración y el pago son del negocio y su contador**.
 
+## Si MINAT no abre y dice que no está listo
+
+En producción, MINAT no atiende si falta algo que no se puede dejar para después (el respaldo, la llave maestra) o si la base no se pudo poner al día. En vez de la consola muestra una ventana con lo que falta. **No se instala otro MINAT ni se emite desde otro sistema con la misma serie**: se repetirían números. Se llama a soporte, que lo arregla en el `.env` de `MINAT-datos` siguiendo lo que dice la ventana, y se vuelve a abrir MINAT.
+
 ## Si la PC de la caja no prende o se pierde
 
 1. **No instalar MINAT de cero y ponerse a emitir.** Empezaría la numeración otra vez y repetiría números que SUNAT ya tiene.

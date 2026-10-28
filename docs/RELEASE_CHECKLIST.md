@@ -6,7 +6,7 @@ Ningún punto se marca por haber escrito código: se marca con la evidencia al l
 
 ### Técnico
 
-- [x] Suite completa sin fallas (923 aprobadas, 28 de octubre de 2026)
+- [x] Suite completa sin fallas (992 aprobadas, 28 de octubre de 2026; con cobertura, `docs/analisis/analisis-2026-10-28.md`)
 - [x] Las pruebas no tocan datos reales, respaldo ni llave maestra (`conftest.py`, verificado sobre 57 archivos)
 - [x] Boleta, factura, nota de crédito y resumen diario aceptados en SUNAT beta (`SUNAT_BETA_PRUEBAS.md`)
 - [x] Errores transitorios de SUNAT quedan pendientes, no rechazados
@@ -19,11 +19,18 @@ Ningún punto se marca por haber escrito código: se marca con la evidencia al l
 - [x] La foto de la base va cifrada; la base se pone al día sola al arrancar, con copia previa y vuelta atrás (`tests/test_migracion_asistida.py`)
 - [x] La consola abre sin internet (React viaja con ella)
 - [x] Dependencias revisadas con `pip-audit` y `bandit`, e historial de git sin secretos (`docs/SEGURIDAD.md`, 28/10/2026)
+- [x] Las herramientas de análisis son del proyecto y dejan informe con fecha (`python -m scripts.auditar`, `docs/analisis/`)
+- [x] En producción MINAT no arranca sin llave maestra, respaldo escribible y cerrado, ni con la base a medio actualizar; el `.exe` muestra qué falta (`tests/test_preparacion.py`)
+- [x] El `.exe` trae Alembic y las migraciones: probado con `MINAT.exe --preparar-base` sobre una base en la 0008 (llegó a la 0011 conservando los datos) y sobre una revisión desconocida (se negó sin tocarla), 28/10/2026
+- [x] La base sube desde cada revisión publicada, anotada o no (`tests/test_migracion_asistida.py`)
+- [x] El actualizador no visita direcciones internas ni sigue redirecciones hacia ellas; el proxy solo se cree desde `APP_PROXY_IPS`
+- [x] SUNAT beta con el código actual: boleta, factura, nota de crédito y resumen aceptados (`docs/SUNAT_BETA_PRUEBAS.md`, 28/10/2026)
+- [x] Carga medida con el código actual, con uvicorn por TCP y SUNAT simulada: hasta 20 cajas a la vez y 5 emitiendo sin pausa durante un minuto, sin errores, sin números repetidos ni saltos y con la memoria estable (`python -m scripts.medir_carga`, `docs/analisis/carga-2026-10-28.md`)
 - [ ] Llave de firma fuera de OneDrive y cifrada (`SEGURIDAD.md`)
 - [ ] Python 3.12 y `.exe` reconstruido y probado en la PC del local (el `.exe` con estos cambios se construye: verificado el 28/10/2026 en una carpeta aparte; falta probarlo en la PC del local)
 - [ ] La autoridad local instalada en cada tablet del local, y la venta recorrida con la cajera desde la tablet
 - [x] Respaldo completo: foto de la base cada hora si cambió, más una al cerrar, junto al espejo de XML, CDR y certificados (`app/core/respaldo.py`)
-- [x] Ensayo de restauración en una carpeta limpia, con MINAT arrancado en un proceso aparte y comparación byte a byte: **fiel, no se perdió nada** (27 de octubre de 2026, `python -m scripts.ensayo_restauracion`, evidencia en `data/archivo/ensayos/restauracion-20261027-132242.json`). Detalle abajo
+- [x] Ensayo de restauración en una carpeta limpia, con MINAT arrancado en un proceso aparte y comparación byte a byte: **fiel, no se perdió nada** (27 de octubre de 2026, `python -m scripts.ensayo_restauracion`, evidencia en `data/archivo/ensayos/restauracion-20261027-132242.json`; repetido el 28 con el código actual y la foto cifrada, otra vez fiel: `restauracion-20261028-083821.json`). Detalle abajo
 - [ ] El mismo ensayo **sin hallazgos**: hoy arrastra los que ya tenía la instalación original (B001-1 y B001-2, dos certificados pisados por las pruebas y la nota de crédito 07-B001-1 suelta). Ver "Ensayo de restauración"
 - [ ] Restaurar en otra PC con el `.exe`, siguiendo `DESPLIEGUE.md` ("Si el equipo del local se pierde")
 - [ ] La llave maestra de cada local guardada fuera del equipo (gestor de contraseñas o papel en lugar seguro): sin ella, lo restaurado no abre la contraseña del certificado ni la Clave SOL
@@ -70,12 +77,13 @@ Lo que el ensayo encontró, y nada de esto lo causó la restauración:
 ## Antes de publicar cada versión
 
 1. `python -m pytest`: cero fallas. Una prueba que falla no se marca como omitida para publicar.
-2. `python -m ruff check app tests scripts`: limpio.
+2. `python -m ruff check app tests scripts despliegue run.py` y `python -m ruff format --check` sobre lo mismo: limpio (es lo que corre `.github/workflows/calidad.yml`).
 3. `python -m scripts.congelar_dependencias` y revisar el diff de `requirements-lock.txt`.
-4. Auditoría de dependencias (`pip-audit -r requirements-lock.txt`) sin avisos nuevos en paquetes de producción, y `bandit -r app scripts despliegue run.py -ll` sin hallazgos nuevos (las herramientas, en un entorno aparte).
+4. `python -m scripts.auditar`: sin avisos en paquetes de producción, sin hallazgos medios ni altos de bandit, y su informe con fecha en `docs/analisis/`.
 5. Si cambió algo del XML, la firma o el resumen: `SUNAT_ENABLE_LIVE_TESTS=true python -m scripts.pruebas_beta` con los cuatro casos aceptados.
-6. Si cambió el esquema: una migración nueva que no reviente si `crear_tablas` ya agregó lo suyo, `REVISION_DEL_ESQUEMA` al día en `app/core/migracion.py` (lo vigila `tests/test_migracion_asistida.py`), `tests/test_migraciones.py` pasando, y una foto de la base (`python -m scripts.respaldar`) antes de aplicarla en cualquier local.
+6. Si cambió el esquema: una migración nueva que no reviente si `crear_tablas` ya agregó lo suyo, anotada al final de `HISTORIA` en `app/core/migracion.py` y clasificada a mano en `SOLO_ESQUEMA` (solo crea tablas, columnas o índices) o en `MUEVEN_DATOS` (inserta, actualiza o borra filas); ante la duda, `MUEVEN_DATOS`. `tests/test_migracion_asistida.py` no deja pasar una sin anotar ni sin clasificar. Además `tests/test_migraciones.py` pasando, y una foto de la base (`python -m scripts.respaldar`) antes de aplicarla en cualquier local.
 7. Si cambió algo de la base, del almacén o del respaldo: `python -m scripts.ensayo_restauracion` sin fallas.
-8. Subir la versión en `pyproject.toml`, `app/core/config.py` y `despliegue/minat_instalador.iss` (`tests/test_version_visible.py` lo vigila).
-9. Si se tocó un `.js` o `.css` de la caja, subir su `?v=` para que el local no se quede con el anterior. Si se regenera `app/web/consola/support.js`, repetir el cambio que apunta React a `vendor/`.
-10. Publicar con `python -m scripts.publicar_en_github` y probar la actualización en una instalación de prueba antes que en un local.
+8. Si cambió la emisión, la firma o la base: `python -m scripts.medir_carga` sin fallas, y comparar su informe con el anterior de `docs/analisis/`.
+9. Subir la versión en `pyproject.toml`, `app/core/config.py` y `despliegue/minat_instalador.iss` (`tests/test_version_visible.py` lo vigila).
+10. Si se tocó un `.js` o `.css` de la caja, subir su `?v=` para que el local no se quede con el anterior. Si se regenera `app/web/consola/support.js`, repetir el cambio que apunta React a `vendor/`.
+11. Publicar con `python -m scripts.publicar_en_github` y probar la actualización en una instalación de prueba antes que en un local.

@@ -186,6 +186,7 @@ Sin esto, **la llave de cada negocio viaja en claro por internet**.
 ```ini
 APP_HOST=0.0.0.0
 APP_PROXY=true
+APP_PROXY_IPS=127.0.0.1     # la IP del proxy: solo a él se le creen sus cabeceras
 ```
 
 Apunta tu dominio al servidor, ajusta `despliegue/Caddyfile` y arranca Caddy.
@@ -276,6 +277,26 @@ que falte y comprueba que quedó completa e íntegra. Si algo falla, vuelve a
 poner la copia y no arranca: el error queda en `arranque.log`. En PostgreSQL
 no se migra solo; ahí se corre `python -m scripts.actualizar --aplicar`
 después de un respaldo.
+
+El `.exe` trae las migraciones y Alembic adentro. Para poner la base al día
+sin abrir la ventana (al actualizar, o para probar una copia):
+
+```bash
+MINAT.exe --preparar-base      # 0 si quedó lista; 1 y el motivo en arranque.log si no
+```
+
+### Si MINAT no abre y dice que no está listo
+
+En producción, MINAT no atiende si falta algo que no se puede dejar para
+después: la llave maestra, el respaldo configurado y escribible, las fotos
+automáticas (`MINAT_RESPALDO_MINUTOS`) o permisos cerrados en la carpeta del
+respaldo. Tampoco si la base no se pudo poner al día. En vez de la consola
+muestra una ventana con lo que falta y cómo se arregla, y lo deja en
+`arranque.log`. `run.py` hace lo mismo en la terminal.
+
+Lo demás (un certificado que no abre, boletas atrasadas) no lo frena: se
+arregla con la consola abierta y para eso están las alertas. La revisión
+completa corre sola en cada arranque y queda en `MINAT-datos/REVISION.txt`.
 
 ### Si el equipo del local se pierde
 

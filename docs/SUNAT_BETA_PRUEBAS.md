@@ -53,6 +53,20 @@ Las tres boletas del resumen ya se habían enviado una por una con `sendBill` y 
 
 Archivos producidos: `data/archivo/beta-20261027-010725/` y `data/archivo/beta-20261027-010918/` (en cada una: `beta.db`, `storage/xml/`, `storage/cdr/` y `evidencia.json`). No contienen secretos: el certificado es autofirmado de prueba y las credenciales son las públicas.
 
+## Evidencia del 28 de octubre de 2026
+
+Con el código que agregó la comprobación estricta de la constancia (RUC, serie, número y tipo; en el resumen, su identificador), la red por HTTPS y el respaldo cifrado. Mismo ambiente, mismo RUC ficticio, certificado autofirmado y credenciales públicas. Corrida de las 08:37, con `SUNAT_ENABLE_LIVE_TESTS=true python -m scripts.pruebas_beta`.
+
+| Caso | Esperado | Obtenido | Código | Tiempo |
+| --- | --- | --- | --- | --- |
+| A, boleta B001-83194682 por S/ 5.00 | Aceptada | "La Boleta numero B001-83194682, ha sido aceptada" | 0 | 396 ms |
+| B, factura F001-83194682 por S/ 118.00 | Aceptada | "La Factura numero F001-83194682, ha sido aceptada" | 0 | 189 ms |
+| C, nota de crédito F001-83194682 que anula la factura B | Aceptada | "La Nota de Credito numero F001-83194682, ha sido aceptada" | 0 | 181 ms |
+| D, resumen diario (envío) | Ticket | Ticket 1793194791122, 3 boletas informadas | | 240 ms |
+| D, resumen diario (consulta) | Aceptado | "El Resumen diario RC-20261028-1, ha sido aceptado" | 0 | 3177 ms |
+
+Las cuatro constancias de verdad pasaron la comprobación nueva: nombran el RUC, la serie, el número y el tipo del documento que se envió. Archivos: `data/archivo/beta-20261028-083759/` (fuera de git; sin secretos).
+
 ## Fallos controlados (caso E), probados localmente
 
 Se prueban con respuestas simuladas, no contra beta: provocarlos en un servicio compartido sería abusar de él.
