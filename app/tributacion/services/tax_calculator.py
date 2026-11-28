@@ -1,6 +1,7 @@
 from decimal import Decimal
 
 from app.tributacion.domain.comprobante import Comprobante, ComprobanteCalculado
+from app.tributacion.domain.documentos import validar_identificacion_por_importe
 from app.tributacion.domain.enums import TipoAfectacionIGV
 from app.tributacion.domain.item import ComprobanteItem, ItemCalculado
 from app.tributacion.domain.money import (
@@ -39,6 +40,12 @@ class TaxCalculator:
         self._validador.validar(comprobante)
         items_calculados = [self._calcular_item(item) for item in comprobante.items]
         totales = self._acumular_totales(items_calculados)
+        validar_identificacion_por_importe(
+            comprobante.tipo,
+            comprobante.cliente.tipo_documento,
+            totales.importe_total,
+            comprobante.moneda.value,
+        )
         return ComprobanteCalculado(
             comprobante=comprobante, items=items_calculados, totales=totales
         )

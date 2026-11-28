@@ -57,7 +57,6 @@ from app.tributacion.domain.item import ComprobanteItem
 from app.tributacion.domain.nota import NotaCredito
 from app.tributacion.domain.solicitud import SolicitudComprobante, SolicitudNotaCredito
 from app.tributacion.domain.tiempo import fecha_emision_peru
-from app.tributacion.services.document_validator import DocumentValidator
 from app.tributacion.services.tax_calculator import TaxCalculator
 from app.tributacion.sunat.cdr import (
     ErrorDeCDR,
@@ -180,7 +179,10 @@ def _construir(
         emisor=negocio.como_emisor(),
         establecimiento=negocio.establecimiento_principal(),
         cliente=solicitud.cliente,
-        items=[_con_tasa_del_negocio(item, negocio.tasa_igv) for item in solicitud.items],
+        items=[
+            _con_tasa_del_negocio(item, negocio.tasa_igv_en(fecha_emision_peru()))
+            for item in solicitud.items
+        ],
         observaciones=solicitud.observaciones,
     )
 
@@ -229,11 +231,13 @@ def _revisar_antes_de_gastar_numero(
     ni siquiera podía emitirse no debería costar un número.
 
     Todo lo que se puede saber sin el correlativo (serie que no
-    corresponde al tipo, factura sin RUC, dos tasas de IGV) se revisa acá.
+    corresponde al tipo, factura sin RUC, dos tasas de IGV, boleta de más
+    de S/ 700 sin documento) se revisa acá. Se calcula entero, porque hay
+    reglas que dependen del total.
     """
     siguiente = ultimo_correlativo(sesion, negocio, solicitud.tipo, solicitud.serie) + 1
     try:
-        DocumentValidator().validar(componer(negocio, solicitud, siguiente, sesion))
+        TaxCalculator().calcular(componer(negocio, solicitud, siguiente, sesion))
     except ValueError as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)

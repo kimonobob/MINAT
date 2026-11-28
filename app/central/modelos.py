@@ -40,7 +40,7 @@ class Instalacion(Base):
     __tablename__ = "instalaciones"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    # Cómo la llama el operador: "Chifa Cuatro Dragones - Jr. Lima".
+    # Cómo la llama el operador: "Pollería El Rey - Av. Principal".
     nombre: Mapped[str] = mapped_column(String(200))
     # RUC esperado. Sirve para notar si una instalación empieza a reportar
     # un negocio distinto del que se le dio de alta.

@@ -5,7 +5,7 @@ negocio -su caja, su cocina, su salón- y que luego se le ENLAZA a un
 negocio concreto. El dueño entra a MINAT y abre la suya, ya con el nombre
 de su local puesto; no elige de un menú ni la arma él.
 
-Hoy hay una: `restaurante`, que es el sistema del chifa tal cual, servido
+Hoy hay una: `restaurante`, que es el sistema del negocio tal cual, servido
 desde `/local` (la carpeta que apunta `MINAT_POS_RUTA`). Cuando el equipo
 diseñe otra -una bodega, una farmacia- se agrega aquí una entrada más y
 queda disponible para asignar, sin tocar nada del resto.

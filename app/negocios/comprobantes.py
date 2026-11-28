@@ -445,7 +445,13 @@ def marcar_en_ticket(sesion: Session, negocio: Negocio, resumen: ResumenDiario, 
 
 
 def confirmar_resumen(sesion: Session, negocio: Negocio, ticket: str, identificador: str) -> int:
-    """SUNAT aceptó el resumen: las boletas quedan informadas."""
+    """SUNAT aceptó el resumen: las boletas quedan informadas.
+
+    Las que estaban pendientes pasan a aceptadas: SUNAT ya las tiene por el
+    resumen. Si siguieran pendientes, el reintento las mandaría otra vez una
+    por una y, pasado el plazo del envío individual, un rechazo de ese
+    reenvío las dejaría "rechazadas" estando informadas (auditoría, AUD-03).
+    """
     filas = sesion.scalars(
         select(ComprobanteEmitido).where(
             ComprobanteEmitido.negocio_id == negocio.id,
@@ -454,6 +460,10 @@ def confirmar_resumen(sesion: Session, negocio: Negocio, ticket: str, identifica
     ).all()
     for fila in filas:
         fila.resumen_diario = identificador[:20]
+        if fila.estado == EstadoComprobante.PENDIENTE.value:
+            fila.estado = EstadoComprobante.ACEPTADO.value
+            fila.codigo_sunat = "0"
+            fila.descripcion_sunat = f"Informada en el resumen diario {identificador[:20]}"
         sesion.add(fila)
     return len(filas)
 

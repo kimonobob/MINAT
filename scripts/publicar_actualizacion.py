@@ -66,7 +66,7 @@ def _firmar(payload: bytes) -> str:
 def main() -> None:
     p = argparse.ArgumentParser(description="Empaqueta y firma una actualización de MINAT.")
     p.add_argument("--version", required=True, help="Versión nueva, ej. 0.4.0")
-    p.add_argument("--interfaz", required=True, help="Carpeta de la interfaz (el chifa)")
+    p.add_argument("--interfaz", required=True, help="Carpeta de la interfaz (el negocio)")
     p.add_argument("--motor", help="Ruta al MINAT.exe nuevo (opcional)")
     p.add_argument("--notas", default="", help="Qué cambió (se le puede mostrar al local)")
     args = p.parse_args()

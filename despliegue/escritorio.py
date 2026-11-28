@@ -14,7 +14,7 @@ en la del que programa:
 
 1. **Los datos viven al lado del programa**, en una carpeta `MINAT-datos`.
    Ahí van la base, los certificados y los XML. Respaldar es copiar esa
-   carpeta — algo que un dueño de chifa sí puede entender y hacer.
+   carpeta — algo que un dueño de restaurante sí puede entender y hacer.
 
 2. **La primera cuenta se crea sola.** Sin terminal donde correr un script:
    si no hay usuarios, se genera una contraseña al azar, se muestra en
@@ -114,7 +114,7 @@ def _primer_ingreso(datos: Path) -> None:
 # Palabras para la contraseña inicial. Sin tildes ni ambigüedades: se puede
 # dictar por teléfono sin que nadie pregunte «¿con hache?».
 _PALABRAS = [
-    "chifa",
+    "plato",
     "arroz",
     "nudo",
     "jade",

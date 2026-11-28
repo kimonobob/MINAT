@@ -31,7 +31,7 @@ from scripts.certificado_pruebas import crear_certificado_autofirmado
 CERTIFICADOS = Path("storage/certificates")
 LLAVES = Path("storage/llaves_prueba.json")
 
-# La cartera. El chifa es el cliente real; los demás son los vecinos que
+# La cartera. El negocio es el cliente real; los demás son los vecinos que
 # harían de MINAT algo más que un sistema para un solo restaurante.
 CARTERA = [
     {

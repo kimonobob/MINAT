@@ -110,7 +110,7 @@ def _boletas_sin_informar(sesion: Session, negocio: Negocio, hoy: date) -> int:
                 ComprobanteEmitido.fecha_emision < hoy,
                 ComprobanteEmitido.resumen_ticket.is_(None),
                 ComprobanteEmitido.resumen_diario.is_(None),
-                ComprobanteEmitido.estado != EstadoComprobante.RECHAZADO.value,
+                ComprobanteEmitido.estado == EstadoComprobante.PENDIENTE.value,
             )
         )
         or 0
@@ -120,7 +120,7 @@ def _boletas_sin_informar(sesion: Session, negocio: Negocio, hoy: date) -> int:
 def _ultima_emision(sesion: Session, negocio: Negocio) -> str | None:
     """Cuándo emitió por última vez.
 
-    Es el dato que más rápido dice "este local dejó de trabajar": un chifa
+    Es el dato que más rápido dice "este local dejó de trabajar": un restaurante
     que no emite desde las 13:00 un sábado tiene algo roto.
     """
     fila = sesion.scalar(

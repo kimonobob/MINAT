@@ -28,7 +28,7 @@ Estados: **IMPLEMENTADO** (código + prueba local), **PROBADO EN SUNAT BETA**, *
 
 | # | Problema | Severidad | Archivo | Impacto | Solución | Estado |
 | --- | --- | --- | --- | --- | --- | --- |
-| 1 | El resumen diario no llevaba la tasa del IGV por línea | Crítica | `app/tributacion/sunat/resumen_builder.py` | SUNAT rechazaba el resumen entero (2992): las boletas del chifa no se podían informar por resumen | `cbc:Percent` con la tasa de cada boleta, leída de lo emitido | PROBADO EN SUNAT BETA (`ec19fed`) |
+| 1 | El resumen diario no llevaba la tasa del IGV por línea | Crítica | `app/tributacion/sunat/resumen_builder.py` | SUNAT rechazaba el resumen entero (2992): las boletas del negocio no se podían informar por resumen | `cbc:Percent` con la tasa de cada boleta, leída de lo emitido | PROBADO EN SUNAT BETA (`ec19fed`) |
 | 2 | Las rutas del central dejaban pasar a cuentas de negocio | Alta | `app/api/routes/central.py` | El dueño de un local veía los demás locales y registraba instalaciones con llave | Exigir cuenta de MINAT; el alta pide CARPETA | IMPLEMENTADO (`12c32f1`) |
 | 3 | Una excepción de SUNAT (0100-0999) se registraba como rechazo | Alta | `app/tributacion/emision.py` | En una factura, la caja gastaba otro número para un comprobante que no tenía nada malo | `cdr.fallo_definitivo`: solo 1000-3999 es rechazo; lo demás queda pendiente | IMPLEMENTADO (`ea98757`) |
 | 4 | El registro se escribía después de la respuesta de SUNAT | Alta | `app/tributacion/emision.py` | Si el proceso moría esperando, el número quedaba gastado sin registro ni reintento | La fila se escribe como pendiente antes de enviar | IMPLEMENTADO (`ea98757`) |

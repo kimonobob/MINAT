@@ -37,6 +37,8 @@ DIAS_AVISO_RESUMEN = 2
 DIAS_AVISO_CERTIFICADO = 30
 # La licencia se renueva con un código, no con un trámite: una semana alcanza.
 DIAS_AVISO_LICENCIA = 7
+# Cuántos días antes de un cambio de tasa programado se avisa.
+DIAS_AVISO_TASA = 7
 
 # La factura, y la nota que la corrige, tienen tres días calendario contados
 # desde el siguiente a su emisión (R.S. 000003-2023/SUNAT). Pasado eso, lo no
@@ -168,10 +170,14 @@ def comprobante_con_referencia(
 
 
 def boletas_por_informar(sesion: Session, negocio: Negocio, dia: date) -> list[ComprobanteEmitido]:
-    """Las boletas de ese día que todavía no viajaron en ningún resumen.
+    """Las boletas de ese día que SUNAT todavía no tiene.
 
-    Se excluyen las rechazadas —nunca existieron— y las que ya llevan
-    ticket, porque volver a informarlas duplicaría la venta ante SUNAT.
+    La norma pide el resumen diario "salvo que opte por enviar, en lugar de
+    ese resumen, un ejemplar de la boleta" (RS 114-2019, num. 7.3 de la RS
+    097-2012). MINAT manda cada boleta sola; el resumen queda para las que
+    no llegaron (pendientes). Las aceptadas ya están informadas y las
+    rechazadas nunca existieron. Las que ya llevan ticket, tampoco: volver a
+    informarlas duplicaría la venta ante SUNAT (auditoría, AUD-03).
     """
     return list(
         sesion.scalars(
@@ -182,7 +188,7 @@ def boletas_por_informar(sesion: Session, negocio: Negocio, dia: date) -> list[C
                 ComprobanteEmitido.fecha_emision == dia,
                 ComprobanteEmitido.resumen_ticket.is_(None),
                 ComprobanteEmitido.resumen_diario.is_(None),
-                ComprobanteEmitido.estado != EstadoComprobante.RECHAZADO.value,
+                ComprobanteEmitido.estado == EstadoComprobante.PENDIENTE.value,
             )
             .order_by(ComprobanteEmitido.numero)
         )
@@ -278,6 +284,7 @@ def alertas_de(sesion: Session, negocio: Negocio, hoy: date | None = None) -> li
     encontradas += _sin_actividad(sesion, negocio, jornada)
     encontradas += _certificado(negocio, jornada)
     encontradas += _licencia_por_vencer(negocio, jornada)
+    encontradas += _cambio_de_tasa(negocio, jornada)
     encontradas += _respaldo(negocio)
     orden = {Severidad.CRITICA: 0, Severidad.ALTA: 1, Severidad.MEDIA: 2}
     encontradas = sorted(encontradas, key=lambda a: orden[a.severidad])
@@ -316,7 +323,7 @@ def _boletas_sin_resumen(sesion: Session, negocio: Negocio, hoy: date) -> list[A
             ComprobanteEmitido.tipo == TipoComprobante.BOLETA.value,
             ComprobanteEmitido.resumen_diario.is_(None),
             ComprobanteEmitido.resumen_ticket.is_(None),
-            ComprobanteEmitido.estado != EstadoComprobante.RECHAZADO.value,
+            ComprobanteEmitido.estado == EstadoComprobante.PENDIENTE.value,
             ComprobanteEmitido.fecha_emision < hoy,
         )
         .group_by(ComprobanteEmitido.fecha_emision)
@@ -756,7 +763,18 @@ def ficha_de_negocio(sesion: Session, negocio: Negocio, hoy: date | None = None)
         "provincia": negocio.provincia,
         "direccion": negocio.direccion,
         "activo": negocio.activo,
-        "tasa_igv": f"{negocio.tasa_igv:.2f}",
+        "tasa_igv": f"{negocio.tasa_igv_en(jornada):.2f}",
+        # El cambio que viene, si hay uno programado y todavía no rige.
+        "tasa_programada": (
+            {
+                "tasa_igv": f"{negocio.tasa_igv_programada:.2f}",
+                "desde": negocio.tasa_igv_desde.isoformat(),
+            }
+            if negocio.tasa_igv_programada is not None
+            and negocio.tasa_igv_desde
+            and negocio.tasa_igv_desde > jornada
+            else None
+        ),
         "interfaz": interfaces.como_dict(interfaces.obtener(negocio.interfaz)),
         "alta": negocio.creado_en.date().isoformat(),
         "certificado": vigencia_certificado(negocio, jornada),
@@ -924,6 +942,38 @@ def _licencia_por_vencer(negocio: Negocio, hoy: date) -> list[Alerta]:
             detalle=detalle,
             accion="Cargar el código de licencia nuevo en la ficha del negocio.",
             referencia=estado["hasta"],
+            dias_restantes=restantes,
+        )
+    ]
+
+
+def _cambio_de_tasa(negocio: Negocio, hoy: date) -> list[Alerta]:
+    """Una semana antes de que cambie la tasa programada, que se vea.
+
+    El cambio es automático; el aviso es para que el dueño ajuste sus
+    precios y el contador sepa desde cuándo (auditoría, AUD-04).
+    """
+    desde = negocio.tasa_igv_desde
+    if negocio.tasa_igv_programada is None or not desde:
+        return []
+    restantes = (desde - hoy).days
+    if restantes < 0 or restantes > DIAS_AVISO_TASA:
+        return []
+    cuando = "hoy" if restantes == 0 else f"en {restantes} día(s)"
+    return [
+        Alerta(
+            tipo="cambio_de_tasa",
+            severidad=Severidad.MEDIA,
+            negocio_ruc=negocio.ruc,
+            negocio_nombre=negocio.razon_social,
+            titulo=f"La tasa de IGV pasa a {negocio.tasa_igv_programada:.2f}% {cuando}",
+            detalle=(
+                f"Desde el {desde:%d/%m/%Y} los comprobantes salen con "
+                f"{negocio.tasa_igv_programada:.2f}% en vez de {negocio.tasa_igv:.2f}%. MINAT lo "
+                "cambia solo; revisa los precios con el dueño."
+            ),
+            accion="Confirmar con el contador y ajustar los precios si hace falta.",
+            referencia=desde.isoformat(),
             dias_restantes=restantes,
         )
     ]

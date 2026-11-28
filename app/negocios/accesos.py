@@ -11,7 +11,7 @@ Qué se anota y qué no:
 - Se anota lo que hace **el operador** sobre un negocio: abrir su ficha,
   cambiarle la tasa de IGV, rotarle la llave. Es acceso de soporte a datos
   ajenos y es exactamente lo que hay que poder mostrar.
-- **No** se anota lo que hace el negocio con lo suyo. Que un chifa emita
+- **No** se anota lo que hace el negocio con lo suyo. Que un restaurante emita
   sus boletas no es un acceso: es su trabajo, y ya queda registrado en sus
   comprobantes.
 - **Nunca** se anota el contenido. Ni llaves, ni contraseñas, ni datos de

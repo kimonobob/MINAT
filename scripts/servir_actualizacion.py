@@ -46,7 +46,7 @@ def _interfaz_por_defecto() -> str:
 def main() -> None:
     p = argparse.ArgumentParser(description="Empaqueta y sirve una actualización de MINAT.")
     p.add_argument("--version", required=True, help="Versión nueva (súbela cada vez)")
-    p.add_argument("--interfaz", default=None, help="Carpeta de interfaz (def. el chifa)")
+    p.add_argument("--interfaz", default=None, help="Carpeta de interfaz (def. el negocio)")
     p.add_argument("--con-motor", action="store_true", help="Incluir también el programa")
     p.add_argument("--notas", default="Mejoras y correcciones", help="Qué cambió")
     p.add_argument("--puerto", type=int, default=9000, help="Puerto donde servir (def. 9000)")

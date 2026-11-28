@@ -14,6 +14,7 @@ from sqlalchemy import select
 from app.core.config import settings
 from app.negocios.comprobantes import ComprobanteEmitido
 from app.tributacion.sunat import simulado
+from app.tributacion.sunat.cdr import EstadoComprobante
 from app.tributacion.sunat.cliente_soap import ClienteSunat, RespuestaSunat
 from tests.conftest import solicitud_boleta
 from tests.test_cdr import construir_cdr
@@ -188,6 +189,10 @@ def test_simulado_emite_sin_red_y_lo_dice(cliente_api, sesion, certificado, sin_
 def test_simulado_cierra_el_resumen_diario(cliente_api, sesion, certificado, sin_red, monkeypatch):
     monkeypatch.setattr(settings, "SUNAT_ENV", "simulado")
     cliente_api.post(ENVIAR, json=solicitud_boleta())
+    # El resumen es para lo que no llegó solo (AUD-03): esta boleta no llegó.
+    (fila,) = _filas(sesion)
+    fila.estado, fila.codigo_sunat = EstadoComprobante.PENDIENTE.value, None
+    sesion.commit()
 
     enviado = cliente_api.post("/api/v1/tributacion/resumen/dia")
     assert enviado.status_code == 200, enviado.text
@@ -200,6 +205,7 @@ def test_simulado_cierra_el_resumen_diario(cliente_api, sesion, certificado, sin
     (fila,) = _filas(sesion)
     sesion.refresh(fila)
     assert fila.resumen_diario, "la boleta quedó informada en el resumen simulado"
+    assert fila.estado == EstadoComprobante.ACEPTADO.value, "y deja de estar pendiente"
 
 
 def test_produccion_sin_llave_maestra_no_emite(cliente_api, sesion, negocio, tmp_path, monkeypatch):

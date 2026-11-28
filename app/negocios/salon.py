@@ -49,7 +49,7 @@ MINUTOS_DEL_CODIGO = 15
 _ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 _LARGO_DEL_CODIGO = 8
 
-# El estado de un chifa pesa unos pocos KB; 5 MB es para que nunca moleste
+# El estado de un restaurante pesa unos pocos KB; 5 MB es para que nunca moleste
 # y que nadie pueda llenar el disco con un solo pedido.
 MAXIMO_DATOS = 5 * 1024 * 1024
 

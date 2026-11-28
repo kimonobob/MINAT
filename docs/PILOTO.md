@@ -11,6 +11,7 @@ La lista de lo que tiene que estar cumplido antes está en [`RELEASE_CHECKLIST.m
 | RUC dado de alta como emisor electrónico por sistema propio (SEE del contribuyente) | Sin eso, SUNAT rechaza todo lo que se mande | El dueño del negocio, en SUNAT Operaciones en Línea |
 | Certificado digital vigente (`.pfx` y su contraseña) | Firmar cada comprobante | El dueño del negocio. Si vende hasta 300 UIT, SUNAT lo da gratis |
 | Un **usuario secundario** de Clave SOL con permiso de emisión | Que MINAT mande los comprobantes. Nunca la Clave SOL del titular | El dueño del negocio, en SOL |
+| La **tasa de IGV** del negocio, por escrito | Un restaurante MYPE que califica emite con 10.5% en 2026 y 15% desde el 1/1/2027; si no califica, 18%. En la ficha se pone la de hoy y, si corresponde, "15% en 2027", que MINAT aplica solo ese día | El contador |
 | Respuesta escrita sobre si MINAT actúa como PSE | Saber si el modelo de negocio necesita un registro propio | Contador o abogado tributario ([`PLAN_COMERCIALIZACION.md`](PLAN_COMERCIALIZACION.md)) |
 | Términos del piloto firmados | Quién responde por qué | Las dos partes |
 
@@ -23,7 +24,8 @@ La lista de lo que tiene que estar cumplido antes está en [`RELEASE_CHECKLIST.m
 5. **El negocio.** En la consola, **Nuevo negocio**, con el RUC y la razón social exactos de la ficha RUC, y su certificado. Después, en su ficha, la Clave SOL del usuario secundario. Las dos quedan cifradas con la llave maestra.
 6. **La licencia.** En producción no se emite sin licencia vigente: `python -m scripts.generar_licencia --ruc <RUC> --meses 1` (dueño de MINAT) y pegar el código en la ficha del negocio. La consola avisa 7 días antes de que venza; después hay 5 días de gracia.
 7. **La caja.** Desde la ficha del negocio se abre la caja con su llave ya puesta. Las series de producción son B001 y F001, salvo que el negocio ya use otras.
-8. **Tablets y monitor de cocina.** En cada uno, una vez: instalar la autoridad del local y enlazar el equipo con un código de la consola (*Equipos del salón*). Los pasos están en [`DESPLIEGUE.md`](../DESPLIEGUE.md), "Tablets y celulares del local".
+8. **La carta.** La pantalla de restaurante es la misma para cualquier negocio: toma el nombre y el RUC de MINAT y arranca con la carta vacía. Se arma en Caja › Ajustes › Carta ("Añadir plato", con su categoría). Para mostrar el sistema con datos de ejemplo (el Chifa Cuatro Dragones, con su carta completa), se abre en un equipo de pruebas `/local/?ejemplo=chifa`; `?ejemplo=no` lo apaga. Nunca en el equipo del negocio.
+9. **Tablets y monitor de cocina.** En cada uno, una vez: instalar la autoridad del local y enlazar el equipo con un código de la consola (*Equipos del salón*). Los pasos están en [`DESPLIEGUE.md`](../DESPLIEGUE.md), "Tablets y celulares del local".
 
 ## 3. Probar antes, en otra instalación
 

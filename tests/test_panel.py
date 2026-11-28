@@ -214,8 +214,8 @@ def test_un_dia_sin_emisiones_no_falla(sesion, negocio):
 def test_boletas_sin_informar_alertan(sesion, negocio):
     """La alerta más grave: pasado el plazo es infracción del cliente."""
     hace_seis = HOY - datetime.timedelta(days=6)
-    guardar(sesion, negocio, 1, fecha=hace_seis)
-    guardar(sesion, negocio, 2, fecha=hace_seis)
+    guardar(sesion, negocio, 1, fecha=hace_seis, estado=EstadoComprobante.PENDIENTE.value)
+    guardar(sesion, negocio, 2, fecha=hace_seis, estado=EstadoComprobante.PENDIENTE.value)
 
     alertas = alertas_de(sesion, negocio, HOY)
     resumen = [a for a in alertas if a.tipo == "resumen_sin_enviar"]
@@ -236,7 +236,13 @@ def test_boletas_ya_informadas_no_alertan(sesion, negocio):
 
 
 def test_el_plazo_vencido_se_dice_sin_rodeos(sesion, negocio):
-    guardar(sesion, negocio, 1, fecha=HOY - datetime.timedelta(days=9))
+    guardar(
+        sesion,
+        negocio,
+        1,
+        fecha=HOY - datetime.timedelta(days=9),
+        estado=EstadoComprobante.PENDIENTE.value,
+    )
     alerta = next(a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "resumen_sin_enviar")
     assert "venció" in alerta.detalle
     assert "infracción" in alerta.detalle
@@ -244,7 +250,13 @@ def test_el_plazo_vencido_se_dice_sin_rodeos(sesion, negocio):
 
 def test_en_beta_el_plazo_vencido_no_se_presenta_como_real(sesion, negocio, monkeypatch):
     monkeypatch.setattr(settings, "SUNAT_ENV", "beta")
-    guardar(sesion, negocio, 1, fecha=HOY - datetime.timedelta(days=9))
+    guardar(
+        sesion,
+        negocio,
+        1,
+        fecha=HOY - datetime.timedelta(days=9),
+        estado=EstadoComprobante.PENDIENTE.value,
+    )
     alerta = next(a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "resumen_sin_enviar")
     assert "de prueba (beta)" in alerta.detalle
     assert "Ya es una infracción" not in alerta.detalle
@@ -252,14 +264,26 @@ def test_en_beta_el_plazo_vencido_no_se_presenta_como_real(sesion, negocio, monk
 
 def test_en_produccion_el_plazo_vencido_es_infraccion(sesion, negocio, monkeypatch):
     monkeypatch.setattr(settings, "SUNAT_ENV", "produccion")
-    guardar(sesion, negocio, 1, fecha=HOY - datetime.timedelta(days=9))
+    guardar(
+        sesion,
+        negocio,
+        1,
+        fecha=HOY - datetime.timedelta(days=9),
+        estado=EstadoComprobante.PENDIENTE.value,
+    )
     alerta = next(a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "resumen_sin_enviar")
     assert "Ya es una infracción del contribuyente." in alerta.detalle
     assert "prueba" not in alerta.detalle
 
 
 def test_la_alerta_de_boletas_lleva_su_plazo(sesion, negocio):
-    guardar(sesion, negocio, 1, fecha=HOY - datetime.timedelta(days=5))
+    guardar(
+        sesion,
+        negocio,
+        1,
+        fecha=HOY - datetime.timedelta(days=5),
+        estado=EstadoComprobante.PENDIENTE.value,
+    )
     alerta = next(a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "resumen_sin_enviar")
     assert (alerta.dias_restantes, alerta.plazo_dias) == (2, 7)
     assert alerta.como_dict()["dias_restantes"] == 2

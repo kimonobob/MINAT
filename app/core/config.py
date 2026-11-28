@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     APP_DESCRIPTION: str = "Motor Integrado de Negocios y Automatización Tributaria"
     # La versión que corre esta instalación. Es contra la que el actualizador
     # compara lo que hay publicado en GitHub para saber si hay algo nuevo.
-    APP_VERSION: str = "0.9.0"
+    APP_VERSION: str = "0.9.2"
 
     # Dónde escucha el servicio.
     #
@@ -111,7 +111,7 @@ class Settings(BaseSettings):
     # Desde qué páginas se puede llamar a la API con un navegador.
     #
     # La consola y la caja de MINAT no necesitan esto: se sirven desde el
-    # mismo origen. Hace falta para el sistema del local —el POS del chifa,
+    # mismo origen. Hace falta para el sistema del local —el POS del negocio,
     # que corre en su propio servidor— porque para el navegador es un
     # tercero y sin permiso explícito no le deja ni mandar la llave.
     #

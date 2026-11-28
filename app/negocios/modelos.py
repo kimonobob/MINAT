@@ -1,6 +1,6 @@
 """Los negocios que emiten a través de MINAT, y su numeración.
 
-Un "negocio" es el inquilino: el chifa, la bodega, la pollería. Cada uno
+Un "negocio" es el inquilino: el negocio, la bodega, la pollería. Cada uno
 tiene su RUC, su certificado y sus series. Todo lo que MINAT emite pertenece
 a un negocio y nunca se cruza con otro.
 
@@ -94,6 +94,19 @@ class Negocio(Base):
     # Un ítem puede traer su propia tasa y entonces manda el ítem: en una
     # misma carta puede haber platos a una tasa y otra cosa a la general.
     tasa_igv: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=TASA_IGV_GENERAL)
+
+    # Una tasa que empieza a regir sola en una fecha. La de restaurantes
+    # MYPE cambia por ley el 1 de enero (10.5% en 2026, 15% en 2027): sin
+    # esto alguien tenía que cambiarla a medianoche (auditoría, AUD-04).
+    tasa_igv_programada: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), default=None)
+    tasa_igv_desde: Mapped[date | None] = mapped_column(Date, default=None)
+
+    def tasa_igv_en(self, dia: date) -> Decimal:
+        """La tasa que rige ese día: la programada desde su fecha, si hay."""
+        desde = self.tasa_igv_desde
+        if self.tasa_igv_programada is not None and desde is not None and dia >= desde:
+            return self.tasa_igv_programada
+        return self.tasa_igv
 
     # Huella de la llave de acceso; se compara contra esto al autenticar.
     llave_huella: Mapped[str] = mapped_column(String(64), unique=True, index=True)

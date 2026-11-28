@@ -62,7 +62,7 @@ def main() -> int:
 
         print(
             f"\nLa contraseña necesita al menos {MINIMO_CONTRASENA} caracteres."
-            "\nUna frase de tres o cuatro palabras es más segura que 'Chifa2026!'"
+            "\nUna frase de tres o cuatro palabras es más segura que 'Negocio2026!'"
             " y más fácil de recordar.\n"
         )
         contrasena = getpass.getpass("Contraseña: ")

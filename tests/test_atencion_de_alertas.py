@@ -21,6 +21,7 @@ import pytest
 
 from app.negocios import atencion
 from app.negocios.consultas import alertas_de
+from app.tributacion.sunat.cdr import EstadoComprobante
 from tests.test_maestro import (  # noqa: F401  (fixtures)
     LLAVE_ADMIN,
     admin,
@@ -32,12 +33,18 @@ BASE = "/api/v1/maestro"
 AYER = HOY - datetime.timedelta(days=1)
 
 
+def _de_resumen(sesion, negocio):
+    """La de las boletas sin informar. Una boleta pendiente también enciende
+    la de envío incompleto: esta es la del plazo del resumen."""
+    return next(a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "resumen_sin_enviar")
+
+
 @pytest.fixture
 def con_alerta(sesion, negocio):
     """Un negocio con boletas de ayer sin informar: la alerta más grave que hay."""
-    guardar(sesion, negocio, 1, fecha=AYER)
-    guardar(sesion, negocio, 2, fecha=AYER)
-    return alertas_de(sesion, negocio, HOY)[0]
+    for numero in (1, 2):
+        guardar(sesion, negocio, numero, fecha=AYER, estado=EstadoComprobante.PENDIENTE.value)
+    return _de_resumen(sesion, negocio)
 
 
 def anotar(admin, negocio, clave, **cuerpo):  # noqa: F811
@@ -61,7 +68,7 @@ def test_asignar_sobrevive_a_recargar(admin, sesion, negocio, con_alerta):  # no
 
     assert respuesta.status_code == 200
     # Y ahora la alerta viene con el nombre pegado, recalculada desde cero.
-    de_nuevo = alertas_de(sesion, negocio, HOY)[0]
+    de_nuevo = _de_resumen(sesion, negocio)
     assert de_nuevo.atencion["asignado_a"] == "Renzo Quiñones"
     # La cabecera X-Operador es texto que el cliente declara. Entrando con
     # la llave de emergencia se acepta, pero queda marcada como tal: un
@@ -73,11 +80,11 @@ def test_desasignar_es_distinto_de_no_mandar_nada(admin, sesion, negocio, con_al
     anotar(admin, negocio, con_alerta.clave, asignado_a="Renzo")
     anotar(admin, negocio, con_alerta.clave, nota="lo veo mañana")
 
-    intacta = alertas_de(sesion, negocio, HOY)[0]
+    intacta = _de_resumen(sesion, negocio)
     assert intacta.atencion["asignado_a"] == "Renzo", "no mandar el campo no lo borra"
 
     anotar(admin, negocio, con_alerta.clave, asignado_a=None)
-    assert alertas_de(sesion, negocio, HOY)[0].atencion["asignado_a"] is None
+    assert _de_resumen(sesion, negocio).atencion["asignado_a"] is None
 
 
 def test_posponer_la_saca_de_la_bandeja_hasta_su_fecha(admin, negocio, con_alerta):  # noqa: F811
@@ -166,8 +173,8 @@ def test_la_alerta_desaparece_cuando_el_hecho_se_arregla(admin, sesion, negocio,
 def test_lo_anotado_no_cruza_negocios(admin, sesion, negocio, otro_negocio, con_alerta):  # noqa: F811
     anotar(admin, negocio, con_alerta.clave, asignado_a="Renzo")
 
-    guardar(sesion, otro_negocio, 1, fecha=AYER)
-    ajena = alertas_de(sesion, otro_negocio, HOY)[0]
+    guardar(sesion, otro_negocio, 1, fecha=AYER, estado=EstadoComprobante.PENDIENTE.value)
+    ajena = _de_resumen(sesion, otro_negocio)
     assert ajena.clave == con_alerta.clave, "misma clave, distinto negocio"
     assert ajena.atencion is None
 
@@ -186,7 +193,7 @@ def test_olvidar_borra_la_anotacion_y_deja_la_alerta(admin, sesion, negocio, con
     borrado = admin.delete(f"{BASE}/negocios/{negocio.ruc}/alertas/atencion/{con_alerta.clave}")
 
     assert borrado.json()["borrado"] is True
-    viva = alertas_de(sesion, negocio, HOY)[0]
+    viva = _de_resumen(sesion, negocio)
     assert viva.clave == con_alerta.clave
     assert viva.atencion is None
 
@@ -251,5 +258,5 @@ def test_con_sesion_firma_la_persona_y_no_la_cabecera(
         headers={"X-Operador": "un nombre inventado"},
     )
 
-    de_nuevo = alertas_de(sesion, negocio, HOY)[0]
+    de_nuevo = _de_resumen(sesion, negocio)
     assert de_nuevo.atencion["actualizado_por"] == "eddy@minat.pe"

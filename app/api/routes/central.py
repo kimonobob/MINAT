@@ -10,7 +10,7 @@ Dos puertas distintas, con dos llaves distintas:
 Ojo con la puerta del operador: es la misma del panel maestro, y esa deja
 pasar a las cuentas de NEGOCIO para que vean el suyo. Acá no hay "el suyo":
 el tablero cruza todos los locales. Por eso cada ruta del operador exige
-además ser de MINAT; sin eso, el dueño de un chifa listaba los locales de
+además ser de MINAT; sin eso, el dueño de un restaurante listaba los locales de
 los demás y podía registrar una instalación y quedarse con su llave.
 
 Lo que no hay, y no es un olvido: **ninguna ruta que emita**. El central

@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from app.tributacion.domain.enums import TipoComprobante, TipoDocumentoIdentidad
 
 _LONGITUDES_DOCUMENTO = {
@@ -104,6 +106,35 @@ def validar_serie_comprobante(tipo: TipoComprobante, serie: str) -> str:
             f"{prefijo}### (ejemplo {prefijo}001)"
         )
     return serie_normalizada
+
+
+# RS 303-2018/SUNAT: la boleta lleva tipo y número de documento del
+# adquirente "cuando el importe total por boleta de venta electrónica supere
+# la suma de setecientos soles (S/ 700.00)".
+TOPE_BOLETA_SIN_DOCUMENTO = Decimal("700.00")
+
+
+def validar_identificacion_por_importe(
+    tipo: TipoComprobante,
+    tipo_documento_cliente: TipoDocumentoIdentidad,
+    importe_total: Decimal,
+    moneda: str = "PEN",
+) -> None:
+    """Una boleta de más de S/ 700 no puede ir a nombre del cliente genérico.
+
+    Solo se compara en soles: en otra moneda el tope depende del tipo de
+    cambio del día, que el motor no tiene.
+    """
+    if (
+        tipo == TipoComprobante.BOLETA
+        and moneda == "PEN"
+        and importe_total > TOPE_BOLETA_SIN_DOCUMENTO
+        and tipo_documento_cliente == TipoDocumentoIdentidad.NO_DOMICILIADO_SIN_RUC
+    ):
+        raise ValueError(
+            f"Una boleta de más de S/ {TOPE_BOLETA_SIN_DOCUMENTO} necesita el DNI (u otro "
+            f"documento) del cliente: este total es S/ {importe_total}."
+        )
 
 
 def validar_cliente_para_comprobante(

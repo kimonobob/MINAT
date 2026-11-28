@@ -40,7 +40,7 @@ su clave. No es algo que puedas tramitar por él.
 
 ## Instalación en la PC del local
 
-Es lo que corre hoy en el chifa.
+Es lo que corre hoy en el negocio.
 
 ```bash
 git clone <el repositorio> C:\minat

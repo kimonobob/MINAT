@@ -86,6 +86,6 @@ MINAT guarda nombres, DNI y RUC de los clientes de cada negocio, y los datos de 
 
 ## Ruta comercial
 
-1. **Piloto** con el chifa, en producción, una vez cumplida la lista de `RELEASE_CHECKLIST.md`.
+1. **Piloto** con el negocio, en producción, una vez cumplida la lista de `RELEASE_CHECKLIST.md`.
 2. **Tres a cinco clientes** del mismo rubro, con soporte directo.
 3. **Segundo rubro** (tienda o ferretería) cuando el núcleo y el primer módulo estén estables.

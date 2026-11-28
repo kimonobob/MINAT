@@ -132,7 +132,7 @@ def _configurar_entorno(datos: Path) -> None:
     - **Llave maestra**: si no hay, se genera una única para esta máquina y
       se guarda. Así los secretos quedan cifrados en reposo, con una llave
       que no es la de nadie más.
-    - **Interfaz del local**: el sistema del chifa viaja dentro del .exe. Se
+    - **Interfaz del local**: el sistema del negocio viaja dentro del .exe. Se
       copia a `MINAT-datos/interfaz` (persistente, para que el actualizador
       escriba ahí) y se apunta `MINAT_POS_RUTA` a esa carpeta. Si ya había
       una ruta válida configurada, se respeta.

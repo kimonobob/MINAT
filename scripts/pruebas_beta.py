@@ -2,7 +2,7 @@
 
 Las pruebas de `tests/test_beta_real.py` arman los documentos a mano. Esto
 no: crea un negocio de prueba en una base TEMPORAL y emite por la API de
-MINAT, exactamente como lo haría el POS del chifa. Así lo que se prueba es
+MINAT, exactamente como lo haría el POS del negocio. Así lo que se prueba es
 MINAT entero, no una pieza.
 
     SUNAT_ENABLE_LIVE_TESTS=true python -m scripts.pruebas_beta

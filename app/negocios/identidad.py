@@ -10,7 +10,7 @@ baja nunca al navegador — si la caja consultara directo, cualquiera que abra
 las herramientas del navegador se lleva el token y consume la cuenta.
 
 De paso, lo consultado se guarda una vez y sirve para todos los negocios:
-el mismo DNI preguntado en el chifa no se vuelve a pagar en la pollería.
+el mismo DNI preguntado en el negocio no se vuelve a pagar en la pollería.
 
 Tres reglas, iguales que en el padrón de RUC:
 

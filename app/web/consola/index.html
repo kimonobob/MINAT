@@ -764,7 +764,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--activo);outline-
                 <div style="padding:14px">
                   <sc-if value="{{ puedeAdministrar }}" hint-placeholder-val="{{ true }}">
                   <div style="display:flex;gap:8px">
-                    <sc-for list="{{ opcionesIgv }}" as="o" hint-placeholder-count="2">
+                    <sc-for list="{{ opcionesIgv }}" as="o" hint-placeholder-count="3">
                       <button onClick="{{ o.set }}" style="flex:1;padding:11px 10px;border:1px solid {{ o.borde }};border-radius:8px;background:{{ o.bg }};color:{{ o.fg }};cursor:pointer;text-align:left">
                         <div style="font-family:'Poppins',sans-serif;font-variant-numeric:tabular-nums;font-size:17px;font-weight:600">{{ o.tasa }}</div>
                         <div style="font-size:11.5px;margin-top:3px;line-height:1.35">{{ o.nota }}</div>
@@ -772,7 +772,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--activo);outline-
                     </sc-for>
                   </div>
                   </sc-if>
-                  <div style="font-size:11.5px;line-height:1.55;color:var(--tinta3);margin-top:11px">Cambiarla afecta solo a los comprobantes que se emitan desde ahora. Los ya emitidos conservan su tasa.</div>
+                  <div style="font-size:11.5px;line-height:1.55;color:var(--tinta3);margin-top:11px">{{ notaTasa }}</div>
                 </div>
               </div>
 
@@ -1338,10 +1338,10 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--activo);outline-
           <div style="font-family:'Poppins',sans-serif;font-size:10.5px;letter-spacing:0.12em;text-transform:uppercase;color:var(--tinta3);margin-bottom:12px">El contribuyente</div>
           <div data-two="1" style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
             <label style="display:block"><span style="display:block;font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--tinta3);margin-bottom:5px">RUC</span><span style="display:flex;gap:8px"><input value="{{ alta.ruc }}" onInput="{{ setAltaRuc }}" placeholder="20601234567" style="flex:1;min-width:0;padding:9px 11px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-family:'Poppins',sans-serif;font-size:13.5px"><button onClick="{{ buscarRuc }}" disabled="{{ altaBuscando }}" style="padding:9px 14px;border:1px solid var(--jade);border-radius:8px;background:var(--jade-tenue);color:var(--jade);font-weight:600;font-size:13px;cursor:pointer;white-space:nowrap">Buscar</button></span></label>
-            <label style="display:block"><span style="display:block;font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--tinta3);margin-bottom:5px">Razón social (exacta según SUNAT)</span><input value="{{ alta.razon_social }}" onInput="{{ setAltaRazon }}" placeholder="CHIFA CUATRO DRAGONES SAC" style="width:100%;padding:9px 11px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-size:13.5px"></label>
+            <label style="display:block"><span style="display:block;font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--tinta3);margin-bottom:5px">Razón social (exacta según SUNAT)</span><input value="{{ alta.razon_social }}" onInput="{{ setAltaRazon }}" placeholder="MI NEGOCIO SAC" style="width:100%;padding:9px 11px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-size:13.5px"></label>
           </div>
           <div data-two="1" style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px">
-            <label style="display:block"><span style="display:block;font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--tinta3);margin-bottom:5px">Nombre comercial</span><input value="{{ alta.nombre_comercial }}" onInput="{{ setAltaComercial }}" placeholder="Chifa Cuatro Dragones" style="width:100%;padding:9px 11px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-size:13.5px"></label>
+            <label style="display:block"><span style="display:block;font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--tinta3);margin-bottom:5px">Nombre comercial</span><input value="{{ alta.nombre_comercial }}" onInput="{{ setAltaComercial }}" placeholder="Mi Negocio" style="width:100%;padding:9px 11px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-size:13.5px"></label>
             <label style="display:block"><span style="display:block;font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--tinta3);margin-bottom:5px">Dirección fiscal</span><input value="{{ alta.direccion }}" onInput="{{ setAltaDireccion }}" placeholder="Jr. Lima 123" style="width:100%;padding:9px 11px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-size:13.5px"></label>
           </div>
           <div data-two="1" style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:14px">
@@ -1806,7 +1806,7 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--activo);outline-
               <label style="display:block"><span style="display:block;font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--tinta3);margin-bottom:5px">RUC</span>
                 <input value="{{ tnRuc }}" onInput="{{ setTnRuc }}" placeholder="20131312955" style="width:100%;padding:9px 11px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-family:'Poppins',sans-serif;font-size:13.5px" /></label>
               <label style="display:block"><span style="display:block;font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--tinta3);margin-bottom:5px">Razón social</span>
-                <input value="{{ tnRazon }}" onInput="{{ setTnRazon }}" placeholder="CHIFA CUATRO DRAGONES SAC" style="width:100%;padding:9px 11px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-size:13.5px" /></label>
+                <input value="{{ tnRazon }}" onInput="{{ setTnRazon }}" placeholder="MI NEGOCIO SAC" style="width:100%;padding:9px 11px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-size:13.5px" /></label>
               <label style="display:block"><span style="display:block;font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--tinta3);margin-bottom:5px">Nombre comercial</span>
                 <input value="{{ tnComercial }}" onInput="{{ setTnComercial }}" placeholder="Cuatro Dragones" style="width:100%;padding:9px 11px;border:1px solid var(--linea);border-radius:8px;background:var(--papel);font-size:13.5px" /></label>
               <label style="display:block"><span style="display:block;font-family:'Poppins',sans-serif;font-size:10px;letter-spacing:0.12em;text-transform:uppercase;color:var(--tinta3);margin-bottom:5px">Nombre del dueño</span>
@@ -2862,11 +2862,13 @@ class Component extends DCLogic {
   /* Cambia la tasa de verdad, contra la API. Los botones anteriores solo
      mutaban el estado local: se elegia 10.5%, se recargaba, y el negocio
      seguia emitiendo al 18%. */
-  fijarTasa(ruc, tasa) {
+  fijarTasa(ruc, tasa, desde) {
+    const cuerpo = { tasa_igv: String(tasa) };
+    if (desde) cuerpo.desde = desde;
     fetch(this.API + '/negocios/' + ruc + '/tasa-igv', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ tasa_igv: String(tasa) })
+      body: JSON.stringify(cuerpo)
     }).then(r => r.json().then(d => {
       if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'No se pudo cambiar.');
       this.cargar();
@@ -4051,7 +4053,7 @@ class Component extends DCLogic {
       papelCabecera: cabecera.filter(l => l.valor.trim()).map(l => ({ t: l.valor })),
       papelPie: pie.filter(l => l.valor.trim()).map(l => ({ t: l.valor })),
       /* La venta de muestra se calcula con la tasa REAL del negocio
-         elegido. Un chifa a 10,50% tiene que ver 10,50% en su papel: una
+         elegido. Un restaurante a 10,50% tiene que ver 10,50% en su papel: una
          vista previa que miente sobre el IGV no sirve para revisar nada. */
       papelFecha: (this.state.muestra || {}).fecha || this.state.fecha || '',
       papelHayPie: pie.some(l => l.valor.trim()),
@@ -4498,16 +4500,31 @@ class Component extends DCLogic {
       ...this.certificadoVals(fn)
     };
 
+    /* La de restaurantes MYPE cambia por ley el 1 de enero: 10.5% en 2026 y
+       15% en 2027 (orientación de SUNAT). La tercera opción no la cambia hoy:
+       la deja programada y MINAT la aplica sola ese día. */
+    const prog = ficha && ficha.tasa_programada;
     const opcionesIgv = [
       { tasa: '18%', nota: 'General', v: 18 },
-      { tasa: '10.5%', nota: 'Especial de restaurantes y hoteles', v: 10.5 }
-    ].map(o => ({
-      tasa: o.tasa, nota: o.nota,
-      bg: tasaG === o.v ? 'var(--jade-tenue)' : 'var(--papel)',
-      fg: tasaG === o.v ? 'var(--jade)' : 'var(--tinta2)',
-      borde: tasaG === o.v ? 'var(--jade)' : 'var(--linea)',
-      set: () => this.fijarTasa(g0.id, o.v)
-    }));
+      { tasa: '10.5%', nota: 'Restaurantes y hoteles MYPE, 2026', v: 10.5 },
+      { tasa: '15% en 2027', nota: 'Restaurantes y hoteles MYPE, desde el 1/1/2027', v: 15, desde: '2027-01-01' }
+    ].map(o => {
+      const activa = o.desde
+        ? !!(prog && Number(prog.tasa_igv) === o.v && prog.desde === o.desde)
+        : tasaG === o.v;
+      return {
+        tasa: o.tasa, nota: o.nota,
+        bg: activa ? 'var(--jade-tenue)' : 'var(--papel)',
+        fg: activa ? 'var(--jade)' : 'var(--tinta2)',
+        borde: activa ? 'var(--jade)' : 'var(--linea)',
+        set: () => this.fijarTasa(g0.id, o.v, o.desde)
+      };
+    });
+    const [pa, pm, pd] = prog ? prog.desde.split('-') : [];
+    const notaTasa = prog
+      ? 'Hoy emite con ' + tasaG + '%. Desde el ' + pd + '/' + pm + '/' + pa + ' pasa sola a '
+        + Number(prog.tasa_igv) + '%. Los comprobantes ya emitidos conservan su tasa.'
+      : 'Cambiarla afecta solo a los comprobantes que se emitan desde ahora. Los ya emitidos conservan su tasa.';
 
     const q = this.state.q.toLowerCase();
     const filtradas = comps.filter(r =>
@@ -4779,7 +4796,7 @@ class Component extends DCLogic {
       listaNegocios, conteoNegocios: String(listaNegocios.length),
       busqueda: this.state.busqueda, setBusqueda: e => this.setState({ busqueda: e.target.value }),
 
-      g, opcionesIgv,
+      g, opcionesIgv, notaTasa,
 
       q: this.state.q, setQ: e => this.setState({ q: e.target.value }),
       fNegocio: this.state.fNegocio, setFNegocio: e => this.setState({ fNegocio: e.target.value }),

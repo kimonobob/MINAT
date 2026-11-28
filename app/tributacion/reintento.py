@@ -324,12 +324,20 @@ def _listos_para_reintentar(
     sesion: Session, negocio: Negocio, *, a_pedido: bool
 ) -> list[ComprobanteEmitido]:
     """Los que ya nadie está esperando. Los que esperan revisión, solo a pedido:
-    quien aprieta Reintentar es quien dice que ya se corrigió."""
+    quien aprieta Reintentar es quien dice que ya se corrigió.
+
+    Una boleta que ya viaja en un resumen no se manda sola: SUNAT la recibe
+    por el resumen, y mandarla por los dos lados es el doble informe que la
+    norma no contempla (auditoría, AUD-03).
+    """
     limite = ahora_peru_naive() - margen_en_vuelo()
     return [
         fila
         for fila in pendientes_de(sesion, negocio)
-        if fila.emitido_en <= limite and (a_pedido or not requiere_revision(fila.codigo_sunat))
+        if fila.emitido_en <= limite
+        and not fila.resumen_ticket
+        and not fila.resumen_diario
+        and (a_pedido or not requiere_revision(fila.codigo_sunat))
     ]
 
 

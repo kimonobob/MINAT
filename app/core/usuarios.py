@@ -215,16 +215,26 @@ class Usuario(Base):
 
     @property
     def debe_activar_2fa(self) -> bool:
-        """El 2FA es OPCIONAL: nadie está obligado a activarlo para operar.
+        """Solo las cuentas de MINAT que administran, y solo en producción.
 
-        Antes se exigía a los negocios, pero MINAT corre en la PC del local,
-        en su red, no expuesto a internet: contra esa amenaza real bastan
-        contraseña fuerte + bloqueo por intentos. Forzar un código del
-        teléfono a una cajera solo generaba papelitos con el secreto pegados
-        a la pantalla -menos seguro-. El segundo factor sigue disponible en
-        «Mi cuenta» para quien lo quiera; simplemente ya no bloquea.
+        Al local no se le exige: MINAT corre en su PC, en su red, y contra esa
+        amenaza bastan contraseña fuerte y bloqueo por intentos. Forzar un
+        código del teléfono a una cajera solo generaba papelitos con el
+        secreto pegados a la pantalla.
+
+        Quien administra desde MINAT es otra cosa: esa cuenta ve certificados
+        y Claves SOL de los negocios, y una contraseña filtrada no debería
+        alcanzar para llevárselos (auditoría, AUD-07). En beta y desarrollo no
+        se exige, para no frenar las pruebas.
         """
-        return False
+        from app.core.config import settings
+
+        return (
+            settings.en_produccion
+            and not self.totp_activo
+            and not self.papel.es_de_negocio
+            and self.puede(Permiso.ADMINISTRAR)
+        )
 
     def esta_trabada(self, ahora: datetime | None = None) -> bool:
         if self.trabada_hasta is None:

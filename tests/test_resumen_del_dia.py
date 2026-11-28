@@ -1,7 +1,8 @@
 """Cerrar el día: informar las boletas sin que nadie las liste a mano.
 
-Las boletas no se informan una por una. Van en un resumen diario, con plazo,
-y esa es la obligación más fácil de olvidar de todo el sistema: emitir se ve
+MINAT manda cada boleta sola; las que no llegaron (pendientes) van en el
+resumen diario, con plazo, y esa es la obligación más fácil de olvidar
+de todo el sistema: emitir se ve
 —sale un papel—, informar no se ve. Si nadie manda el resumen, no pasa nada
 visible hasta que pasa.
 
@@ -13,11 +14,21 @@ sencilla de informarle a SUNAT un importe distinto al que se emitió.
 import datetime
 
 from app.negocios.comprobantes import ComprobanteEmitido
+from app.tributacion.sunat.cdr import EstadoComprobante
 from app.tributacion.sunat.cliente_soap import ClienteSunat, ErrorDeEnvio
-from tests.test_panel import HOY, _certificar, guardar
+from tests.test_panel import HOY, _certificar
+from tests.test_panel import guardar as _guardar
 
 BASE = "/api/v1/tributacion"
 TICKET = "1787545133341"
+
+
+def guardar(*args, **kwargs):
+    """Una boleta que no llegó a SUNAT: la única que el resumen informa."""
+    kwargs.setdefault("estado", EstadoComprobante.PENDIENTE.value)
+    kwargs.setdefault("codigo", None)
+    kwargs.setdefault("descripcion", None)
+    return _guardar(*args, **kwargs)
 
 
 def _sunat_recibe(monkeypatch, ticket=TICKET):
@@ -165,3 +176,19 @@ def test_si_el_envio_no_llega_las_boletas_siguen_pendientes(
 
     fila = sesion.query(ComprobanteEmitido).filter_by(numero=1).one()
     assert fila.resumen_ticket is None
+
+
+def test_una_boleta_aceptada_sola_no_vuelve_a_informarse(
+    cliente_api, negocio, sesion, tmp_path, monkeypatch
+):
+    """RS 114-2019: el resumen o, en su lugar, la boleta sola. No las dos (AUD-03)."""
+    _certificar(negocio, sesion, tmp_path)
+    _sunat_recibe(monkeypatch)
+    guardar(sesion, negocio, numero=1, estado=EstadoComprobante.ACEPTADO.value, codigo="0")
+    guardar(sesion, negocio, numero=2)
+
+    respuesta = cerrar(cliente_api)
+
+    assert respuesta.json()["informadas"] == 1
+    aceptada = sesion.query(ComprobanteEmitido).filter_by(numero=1).one()
+    assert aceptada.resumen_ticket is None

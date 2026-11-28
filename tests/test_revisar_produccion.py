@@ -26,7 +26,7 @@ def _hace(dias: int) -> datetime.date:
 
 def test_en_beta_las_boletas_vencidas_no_son_graves(sesion, negocio, monkeypatch):
     monkeypatch.setattr(settings, "SUNAT_ENV", "beta")
-    guardar(sesion, negocio, 1, fecha=_hace(9))
+    guardar(sesion, negocio, 1, fecha=_hace(9), estado=EstadoComprobante.PENDIENTE.value)
 
     estado, _, detalle = _hallazgo(sesion, "Boletas fuera de plazo")
 
@@ -36,7 +36,7 @@ def test_en_beta_las_boletas_vencidas_no_son_graves(sesion, negocio, monkeypatch
 
 def test_en_produccion_las_boletas_vencidas_son_graves(sesion, negocio, monkeypatch):
     monkeypatch.setattr(settings, "SUNAT_ENV", "produccion")
-    guardar(sesion, negocio, 1, fecha=_hace(9))
+    guardar(sesion, negocio, 1, fecha=_hace(9), estado=EstadoComprobante.PENDIENTE.value)
 
     estado, _, detalle = _hallazgo(sesion, "Boletas fuera de plazo")
 

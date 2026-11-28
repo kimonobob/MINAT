@@ -59,7 +59,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description="Publica una actualización de MINAT en GitHub.")
     p.add_argument("--version", required=True, help="Versión nueva, ej. 0.4.5")
     p.add_argument("--notas", default="Mejoras y correcciones", help="Qué cambió")
-    p.add_argument("--interfaz", default=None, help="Carpeta de la interfaz (def. el chifa)")
+    p.add_argument("--interfaz", default=None, help="Carpeta de la interfaz (def. el negocio)")
     p.add_argument("--sin-motor", action="store_true", help="Solo la interfaz, sin el programa")
     p.add_argument("--repo", default=REPO_POR_DEFECTO, help="dueño/repo de GitHub")
     args = p.parse_args()

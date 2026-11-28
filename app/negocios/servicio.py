@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal, InvalidOperation
 
 from sqlalchemy import select, text
@@ -181,6 +182,20 @@ def fijar_tasa_igv(sesion: Session, negocio: Negocio, tasa: Decimal | str) -> De
     return negocio.tasa_igv
 
 
+def programar_tasa_igv(
+    sesion: Session, negocio: Negocio, tasa: Decimal | str | None, desde: date | None
+) -> None:
+    """Deja una tasa que empieza a regir sola en una fecha; `None` la quita."""
+    if tasa is None or desde is None:
+        negocio.tasa_igv_programada = None
+        negocio.tasa_igv_desde = None
+    else:
+        negocio.tasa_igv_programada = normalizar_tasa_igv(tasa)
+        negocio.tasa_igv_desde = desde
+    sesion.commit()
+    sesion.refresh(negocio)
+
+
 def reservar_correlativo(
     sesion: Session, negocio: Negocio, tipo: TipoComprobante, serie: str
 ) -> int:
@@ -294,6 +309,7 @@ __all__ = [
     "fijar_correlativo",
     "fijar_tasa_igv",
     "normalizar_tasa_igv",
+    "programar_tasa_igv",
     "reservar_correlativo",
     "rotar_llave",
     "ultimo_correlativo",

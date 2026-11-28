@@ -14,6 +14,7 @@ from sqlalchemy import select
 
 from app.negocios.comprobantes import ComprobanteEmitido
 from app.negocios.consultas import alertas_de
+from app.tributacion.sunat.cdr import EstadoComprobante
 from app.tributacion.sunat.cliente_soap import (
     ClienteSunat,
     EstadoTicket,
@@ -134,7 +135,7 @@ def test_enviado_el_resumen_la_alerta_deja_de_pedir_accion(
 ):
     _certificar(negocio, sesion, tmp_path)
     _sunat_recibe_el_resumen(monkeypatch)
-    guardar(sesion, negocio, 1, fecha=AYER)
+    guardar(sesion, negocio, 1, fecha=AYER, estado=EstadoComprobante.PENDIENTE.value)
     assert [a for a in alertas_de(sesion, negocio, HOY) if a.tipo == "resumen_sin_enviar"]
 
     cliente_api.post("/api/v1/tributacion/resumen", json=cuerpo_resumen(negocio, [1]))
@@ -196,7 +197,7 @@ def test_ticket_rechazado_devuelve_las_boletas_a_la_bandeja(
     """Lo que esto impide: dar por informadas boletas que SUNAT no aceptó."""
     _certificar(negocio, sesion, tmp_path)
     _sunat_recibe_el_resumen(monkeypatch)
-    guardar(sesion, negocio, 1, fecha=AYER)
+    guardar(sesion, negocio, 1, fecha=AYER, estado=EstadoComprobante.PENDIENTE.value)
     identificador = cliente_api.post(
         "/api/v1/tributacion/resumen", json=cuerpo_resumen(negocio, [1])
     ).json()["resumen"]

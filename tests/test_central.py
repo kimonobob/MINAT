@@ -79,11 +79,19 @@ def test_el_parte_cuenta_lo_que_hay_que_reparar(sesion, negocio):
     from app.tributacion.sunat.cdr import EstadoComprobante
 
     guardar(sesion, negocio, numero=1, estado=EstadoComprobante.PENDIENTE.value)
-    guardar(sesion, negocio, numero=2, fecha=HOY - datetime.timedelta(days=2))
+    # Sin informar solo puede estar una boleta que no llegó: también es un
+    # envío pendiente (las aceptadas ya están informadas, AUD-03).
+    guardar(
+        sesion,
+        negocio,
+        numero=2,
+        fecha=HOY - datetime.timedelta(days=2),
+        estado=EstadoComprobante.PENDIENTE.value,
+    )
 
     linea = armar_parte(sesion, HOY)["negocios"][0]
 
-    assert linea["pendientes_de_envio"] == 1
+    assert linea["pendientes_de_envio"] == 2
     assert linea["boletas_sin_informar"] == 1
     assert linea["alertas"]["total"] >= 1
 

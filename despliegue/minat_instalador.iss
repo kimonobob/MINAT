@@ -17,7 +17,7 @@
 ;   Sale «MINAT-Instalador.exe» en despliegue/salida/, listo para repartir.
 
 #define MiNombre "MINAT"
-#define MiVersion "0.9.0"
+#define MiVersion "0.9.2"
 #define MiEmpresa "MINAT"
 #define MiExe "MINAT.exe"
 

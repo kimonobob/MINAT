@@ -76,6 +76,7 @@ from app.negocios.servicio import (
     asignar_interfaz,
     crear_negocio,
     fijar_tasa_igv,
+    programar_tasa_igv,
     rotar_llave,
 )
 from app.tributacion.domain.enums import (
@@ -298,7 +299,14 @@ class CambioDeTasa(BaseModel):
     tasa_igv: Decimal = Field(
         gt=0,
         le=100,
-        description="Porcentaje, no factor: 18 para la tasa general, 8 para una especial",
+        description=(
+            "Porcentaje que va en el comprobante (IGV más IPM), no factor: 18 la general; "
+            "10.5 la de restaurantes MYPE en 2026 y 15 en 2027"
+        ),
+    )
+    desde: date | None = Field(
+        default=None,
+        description="Si es una fecha futura, la tasa empieza a regir sola ese día",
     )
 
 
@@ -326,6 +334,28 @@ def cambiar_tasa_igv(
         )
     _exigir(alc, Permiso.ADMINISTRAR)
     anterior = negocio.tasa_igv
+    if cambio.desde and cambio.desde > fecha_emision_peru():
+        try:
+            programar_tasa_igv(sesion, negocio, cambio.tasa_igv, cambio.desde)
+        except TasaInvalida as error:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)
+            ) from error
+        anotar(
+            sesion,
+            negocio,
+            Accion.CAMBIAR_TASA,
+            detalle=f"programada {negocio.tasa_igv_programada:.2f}% desde {cambio.desde:%d/%m/%Y}",
+            origen=_origen(peticion),
+        )
+        return {
+            "ruc": negocio.ruc,
+            "negocio": negocio.razon_social,
+            "tasa_igv": f"{anterior:.2f}",
+            "tasa_programada": f"{negocio.tasa_igv_programada:.2f}",
+            "desde": cambio.desde.isoformat(),
+            "aplica_a": f"los comprobantes que se emitan desde el {cambio.desde:%d/%m/%Y}",
+        }
     try:
         nueva = fijar_tasa_igv(sesion, negocio, cambio.tasa_igv)
     except TasaInvalida as error:
@@ -346,6 +376,27 @@ def cambiar_tasa_igv(
         "tasa_igv": f"{nueva:.2f}",
         "aplica_a": "los comprobantes que se emitan desde ahora",
     }
+
+
+@router.delete("/negocios/{ruc}/tasa-igv/programada")
+def quitar_tasa_programada(ruc: str, alc: Operador, sesion: Sesion, peticion: Request) -> dict:
+    """Quita el cambio de tasa programado; la tasa actual sigue igual."""
+    negocio = _negocio_en_alcance(sesion, ruc, alc)
+    if not alc.es_de_minat:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="La tasa de IGV la ajusta MINAT, no el negocio.",
+        )
+    _exigir(alc, Permiso.ADMINISTRAR)
+    programar_tasa_igv(sesion, negocio, None, None)
+    anotar(
+        sesion,
+        negocio,
+        Accion.CAMBIAR_TASA,
+        detalle="sin cambio programado",
+        origen=_origen(peticion),
+    )
+    return {"ruc": negocio.ruc, "tasa_igv": f"{negocio.tasa_igv:.2f}", "tasa_programada": None}
 
 
 class NegocioNuevo(BaseModel):
@@ -1623,7 +1674,7 @@ MUESTRA_DOCUMENTO = "12345678"
 def _muestra_del_papel(negocio: Negocio, jornada: date) -> dict:
     """Una venta de ejemplo con los numeros que de verdad saldrian.
 
-    El desglose sale de la tasa REAL del negocio: un chifa al 10,50% tiene
+    El desglose sale de la tasa REAL del negocio: un restaurante al 10,50% tiene
     que ver 10,50% en su papel. Una vista previa que miente sobre el IGV no
     sirve para revisar nada.
 

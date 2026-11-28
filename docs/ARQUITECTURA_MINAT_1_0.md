@@ -100,7 +100,7 @@ Diseño para MINAT 1.0 (PENDIENTE):
 1. **Núcleo compartido**: emisión, comprobantes, clientes, caja, reportes, usuarios. Igual para todos.
 2. **Módulos**: cada interfaz del catálogo declara los módulos que trae (`mesas`, `cocina`, `delivery`, `inventario`, `cotizaciones`, `codigo_de_barras`, `agenda`...). Un módulo es un conjunto de pantallas y rutas, no una copia del sistema.
 3. **Activación**: un módulo se ve si (a) la interfaz del negocio lo trae, (b) el plan de su licencia lo incluye y (c) la cuenta tiene permiso. Las tres se deciden en el backend; la pantalla solo pinta lo que el backend devuelve.
-4. **Primer módulo nuevo**: inventario básico para restaurante (insumos por plato), porque el chifa ya existe y da un piloto real.
+4. **Primer módulo nuevo**: inventario básico para restaurante (insumos por plato), porque el negocio ya existe y da un piloto real.
 
 | Rubro | Interfaz | Módulos propios sobre el núcleo |
 | --- | --- | --- |

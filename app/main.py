@@ -38,7 +38,7 @@ _RED_LOCAL = (
 def _permitir_al_local(application: FastAPI) -> None:
     """Deja que el sistema del local llame a la API desde el navegador.
 
-    El POS del chifa es otra página, en otro puerto: para el navegador es un
+    El POS del negocio es otra página, en otro puerto: para el navegador es un
     tercero, y sin esto ni siquiera llega a mandar la llave —el preflight
     muere antes—. Con esto puede emitir desde su propia caja.
 
@@ -130,6 +130,7 @@ def create_app() -> FastAPI:
 
     _permitir_al_local(application)
     _solo_https_desde_la_red(application)
+    _cabeceras_de_seguridad(application)
 
     application.include_router(sesion_router, prefix="/api/v1")
     application.include_router(health_router, prefix="/api/v1")
@@ -154,6 +155,32 @@ def create_app() -> FastAPI:
     return application
 
 
+# Las que no rompen nada y cierran algo concreto (auditoría, AUD-06). Una CSP
+# que limite los scripts rompería la consola, que vive de scripts y estilos
+# en línea; esta solo prohíbe incrustarla en otra página, los plugins y que
+# un <base> o un formulario la manden a otro sitio.
+CABECERAS_DE_SEGURIDAD = {
+    "Content-Security-Policy": (
+        "frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+    ),
+    "X-Frame-Options": "SAMEORIGIN",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+}
+
+
+def _cabeceras_de_seguridad(application: FastAPI) -> None:
+    @application.middleware("http")
+    async def poner_cabeceras(peticion, siguiente):
+        respuesta = await siguiente(peticion)
+        for nombre, valor in CABECERAS_DE_SEGURIDAD.items():
+            respuesta.headers.setdefault(nombre, valor)
+        # Solo por HTTPS: en http://127.0.0.1 el navegador la ignora igual.
+        if peticion.url.scheme == "https":
+            respuesta.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+        return respuesta
+
+
 def _montar_el_pos_del_local(application: FastAPI) -> None:
     """Sirve el sistema del local desde MINAT, si hay uno configurado.
 
@@ -173,7 +200,23 @@ def _montar_el_pos_del_local(application: FastAPI) -> None:
         # se avisa y MINAT sigue sirviendo su API igual.
         registro.warning("MINAT_POS_RUTA no es una carpeta: %s", carpeta)
         return
-    application.mount("/local", StaticFiles(directory=carpeta, html=True), name="local")
+    application.mount("/local", SinOcultos(directory=carpeta, html=True), name="local")
+
+
+class SinOcultos(StaticFiles):
+    """Archivos estáticos sin nada que empiece con punto (.git, .env, ...).
+
+    Una instalación vieja pudo copiar el POS con su repositorio adentro; así
+    no sale aunque esté en el disco.
+    """
+
+    async def get_response(self, path: str, scope):  # type: ignore[override]
+        partes = path.replace("\\", "/").split("/")
+        if any(p.startswith(".") and p not in ("", ".") for p in partes):
+            from starlette.exceptions import HTTPException as ErrorDeStarlette
+
+            raise ErrorDeStarlette(status_code=404)
+        return await super().get_response(path, scope)
 
 
 app = create_app()

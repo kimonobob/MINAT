@@ -411,7 +411,7 @@ si el correlativo quedó quemado.
 
 ## Resumen diario de boletas
 
-**Así es como el chifa emite de verdad.** Las boletas no se informan una por una: se
+**Así es como el negocio emite de verdad.** Las boletas no se informan una por una: se
 agrupan en un resumen del día, que se envía el mismo día o dentro de los siete
 calendario siguientes.
 
@@ -454,7 +454,7 @@ el motor ya calculó para imprimir el ticket, sin recalcular nada.
 ## Multiempresa: cada negocio es un inquilino
 
 MINAT atiende a varios negocios sobre **una sola aplicación y una sola base de
-datos**. El chifa, la bodega y la pollería corren el mismo código con distinta
+datos**. El negocio, la bodega y la pollería corren el mismo código con distinta
 configuración. El *segmento* (`restaurante`, `bodega`, …) es un dato del negocio,
 nunca una rama del código: si alguna vez hay que bifurcar por segmento, algo se hizo
 mal.

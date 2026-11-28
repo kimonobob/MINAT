@@ -39,7 +39,7 @@ Ningún punto se marca por haber escrito código: se marca con la evidencia al l
 - [ ] Restaurar en otra PC con el `.exe`, siguiendo `DESPLIEGUE.md` ("Si el equipo del local se pierde"). Desde el 28/10 se hace con `MINAT.exe --restaurar`, sin instalar Python
 - [ ] La llave maestra de cada local guardada fuera del equipo (gestor de contraseñas o papel en lugar seguro): sin ella, lo restaurado no abre la contraseña del certificado ni la Clave SOL
 - [ ] Consulta de CDR probada en producción con un comprobante real
-- [ ] Resumen diario en producción con boletas ya enviadas una por una: confirmar que SUNAT lo acepta igual que beta
+- [ ] Primer cierre en producción revisado: las boletas aceptadas una por una NO van en el resumen (desde 0.9.1, AUD-03); el resumen solo lleva las que no llegaron
 
 ### Tributario y legal
 

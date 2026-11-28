@@ -41,8 +41,8 @@ from pathlib import Path
 RAIZ = Path(__file__).resolve().parent.parent
 
 
-def _ruta_del_chifa() -> Path | None:
-    """Dónde está el sistema del local, para empaquetarlo DENTRO del .exe.
+def _ruta_de_la_interfaz() -> Path | None:
+    """Dónde está la interfaz del local (el POS de restaurante), para empaquetarla DENTRO del .exe.
 
     Así el .exe funciona recién copiado a otra PC: trae la interfaz adentro
     y no depende de una carpeta que solo existe en la máquina de desarrollo.
@@ -59,6 +59,28 @@ def _ruta_del_chifa() -> Path | None:
         if c and Path(c).expanduser().is_dir():
             return Path(c).expanduser()
     return None
+
+
+# Lo que NO viaja al local: el repositorio (su historial tuvo la llave de
+# Supabase), las herramientas de desarrollo y la documentación interna. Lo
+# que queda se sirve en /local a cualquiera de la red del local.
+FUERA_DEL_LOCAL = {"emulador", "servir.py", "arrancar.bat", "README.md", "node_modules"}
+
+
+def _de_desarrollo(nombre: str) -> bool:
+    return nombre.startswith(".") or nombre in FUERA_DEL_LOCAL or nombre.endswith(".sql")
+
+
+def preparar_interfaz(origen: Path, destino: Path) -> Path:
+    """Copia el sistema del local SIN lo de desarrollo, para empaquetar esa copia."""
+    import shutil
+
+    if destino.exists():
+        shutil.rmtree(destino)
+    shutil.copytree(
+        origen, destino, ignore=lambda _carpeta, nombres: [n for n in nombres if _de_desarrollo(n)]
+    )
+    return destino
 
 
 def main(argumentos: list[str] | None = None) -> int:
@@ -89,15 +111,16 @@ def main(argumentos: list[str] | None = None) -> int:
 
         generar(icono)
 
-    chifa = _ruta_del_chifa()
+    interfaz = _ruta_de_la_interfaz()
     interfaz_arg: list[str] = []
-    if chifa:
+    if interfaz:
         # Viaja como "interfaz" dentro del .exe; el arranque la copia a
         # MINAT-datos/interfaz en la PC nueva. Ver escritorio_app.
-        interfaz_arg = ["--add-data", f"{chifa}{sep}interfaz"]
-        print(f"Empaquetando la interfaz del local desde: {chifa}")
+        limpia = preparar_interfaz(interfaz, RAIZ / "build" / "interfaz-del-local")
+        interfaz_arg = ["--add-data", f"{limpia}{sep}interfaz"]
+        print(f"Empaquetando la interfaz del local desde: {interfaz} (sin .git ni desarrollo)")
     else:
-        print("AVISO: no encontré la carpeta del chifa; el .exe saldrá SIN interfaz.")
+        print("AVISO: no encontré la interfaz del local; el .exe saldrá SIN interfaz.")
         print("       Pon MINAT_POS_RUTA en el .env o deja 'chifaa' junto al proyecto.")
 
     orden = [

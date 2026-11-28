@@ -383,7 +383,7 @@ def revisar_pendientes(r: Revision, sesion) -> None:
                 ComprobanteEmitido.fecha_emision < hoy - timedelta(days=PLAZO_RESUMEN),
                 ComprobanteEmitido.resumen_ticket.is_(None),
                 ComprobanteEmitido.resumen_diario.is_(None),
-                ComprobanteEmitido.estado != EstadoComprobante.RECHAZADO.value,
+                ComprobanteEmitido.estado == EstadoComprobante.PENDIENTE.value,
             )
         )
         or 0
@@ -395,7 +395,7 @@ def revisar_pendientes(r: Revision, sesion) -> None:
                 ComprobanteEmitido.fecha_emision < hoy,
                 ComprobanteEmitido.resumen_ticket.is_(None),
                 ComprobanteEmitido.resumen_diario.is_(None),
-                ComprobanteEmitido.estado != EstadoComprobante.RECHAZADO.value,
+                ComprobanteEmitido.estado == EstadoComprobante.PENDIENTE.value,
             )
         )
         or 0
